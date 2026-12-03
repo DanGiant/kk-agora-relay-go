@@ -1,0 +1,72 @@
+# ===== Go 编译产物 =====
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.a
+*.o
+
+# ===== Go 测试与覆盖率 =====
+*.test
+*.out
+*.prof
+coverage.html
+coverage.txt
+
+# ===== 本地构建输出 =====
+/bin/
+/dist/
+/build/
+/kk-relay-dispatcher
+/kk-relay-worker
+
+# ===== 依赖与 vendor =====
+# 默认使用 Go Module 缓存，不提交 vendor；如需 vendoring 请自行取消注释
+# /vendor/
+
+# ===== 声网 SDK 本地下载产物（由 scripts/setup_agora_sdk.sh 生成） =====
+# 仓库内 third_party/Agora-Golang-Server-SDK 中的 go.mod 与 agoraservice_stub.go 需要纳入版本控制，
+# 以下仅忽略编译期下载/解压出来的原生动态库与 SDK 内部缓存
+third_party/**/agora_sdk/
+third_party/**/libagora*.so*
+third_party/**/libaosl*.so*
+third_party/**/*.dylib
+third_party/**/.vscode/
+third_party/**/*.zip
+third_party/**/*.tar.gz
+
+# ===== 运行时日志与数据 =====
+/logs/
+*.log
+*.log.*
+/tmp/
+*.sock
+
+# ===== 敏感配置（禁止提交真实密钥） =====
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+/secrets/
+configs/*.local.yaml
+configs/*.prod.yaml
+
+# ===== IDE / 编辑器 =====
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+*.iml
+
+# ===== 操作系统临时文件 =====
+.DS_Store
+Thumbs.db
+._*
+
+# ===== 其他 =====
+*.bak
+*.tmp
