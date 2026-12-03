@@ -262,6 +262,12 @@ Worker 与 Dispatcher 均在 `/metrics` 暴露 Prometheus 指标，指标前缀�
 | `uplink_frame_drop_wait_keyframe_total` | 因丢包丢弃并等待关键帧的上行帧数 |
 | `agora_encryption_errors_total` | 声网加密错误计数，大于 0 应触发 P0 告警 |
 | `transcode_quota_rejected_total` | 转码配额拒绝次数 |
+| `agora_ingress_bitrate_bps{kind}` | Worker 入口带宽（SD-RTN → 网关），按 `audio` / `video` 分，等于所有订阅码率之和 |
+| `agora_ingress_duplicate_bitrate_bps` | 同频道同一路流被多个本地连接重复拉取多出的入口带宽（`sum - max`），衡量“每人一连接”模型的带宽放大 |
+| `agora_subscriptions_active{kind}` | 当前订阅数，`kind` 为 `audio` / `video_high` / `video_low` |
+| `agora_ingress_video_bytes_total` | 实测的声网视频入口字节数（仅 L1 `EncodedFrameOnly` 订阅） |
+
+入口带宽已纳入负载评分（每 1 Mbps 计 0.5 分）；配置 `max_ingress_mbps` 后，Worker 入口带宽达到上限时 Dispatcher 不再向其分配新会话（已有会话与闪断重连不受影响）。码率口径：L1 视频为实测 EWMA；音频与 L2 YUV 视频因 SDK 已解码无法实测，按 `agora.ingress_est_*_kbps` 名义值计。
 
 ---
 

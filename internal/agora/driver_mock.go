@@ -44,14 +44,14 @@ type simulatedConn struct {
 	audioMixMode bool
 	encKeyHash   string
 
-	mu           sync.RWMutex
-	connected    bool
-	audioPub     bool
-	videoPub     bool
-	audioMuted   bool
-	videoMuted   bool
-	audioSubs    map[string]bool
-	videoSubs    map[string]VideoSubOptions
+	mu         sync.RWMutex
+	connected  bool
+	audioPub   bool
+	videoPub   bool
+	audioMuted bool
+	videoMuted bool
+	audioSubs  map[string]bool
+	videoSubs  map[string]VideoSubOptions
 }
 
 func (c *simulatedConn) EnableEncryptionAndConnect(channelID, uid string, creds *kms.ChannelCredentials, audioMixMode bool) error {
@@ -339,9 +339,7 @@ func (c *simulatedConn) canRecvFrom(sender *simulatedConn) bool {
 func (c *simulatedConn) isAudioSubscribed(remoteUID string) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	if c.audioMixMode {
-		return true
-	}
+	// 与真实 SDK 一致：混音模式也必须显式订阅，未订阅的远端不会进入混音
 	return c.audioSubs[remoteUID]
 }
 

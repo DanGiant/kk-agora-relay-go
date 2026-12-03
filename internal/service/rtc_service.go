@@ -13,6 +13,7 @@ import (
 	"github.com/kk-rtc/kk-agora-relay-go/internal/bridge"
 	"github.com/kk-rtc/kk-agora-relay-go/internal/config"
 	"github.com/kk-rtc/kk-agora-relay-go/internal/kms"
+	"github.com/kk-rtc/kk-agora-relay-go/internal/metrics"
 	"github.com/kk-rtc/kk-agora-relay-go/internal/rtc"
 	"github.com/kk-rtc/kk-agora-relay-go/pkg/protocol"
 )
@@ -177,11 +178,24 @@ func (s *RTCService) BuildStatusReport() protocol.WorkerStatusReport {
 	activeParticipants := len(s.bySID)
 	downlinkTracks := 0
 	sids := make([]string, 0, activeParticipants)
+	ingressItems := make([]agora.ChannelIngress, 0, activeParticipants)
 	for sid, pt := range s.bySID {
 		sids = append(sids, sid)
 		downlinkTracks += pt.DownlinkTrackCount()
+		ingressItems = append(ingressItems, agora.ChannelIngress{
+			ChannelID: pt.ChannelID(),
+			Snapshot:  pt.IngressSnapshot(),
+		})
 	}
 	s.mu.RUnlock()
+
+	ingress := agora.AggregateIngress(ingressItems)
+	metrics.AgoraIngressBitrateBps.WithLabelValues("audio").Set(float64(ingress.AudioBps))
+	metrics.AgoraIngressBitrateBps.WithLabelValues("video").Set(float64(ingress.VideoBps))
+	metrics.AgoraIngressDuplicateBitrateBps.Set(float64(ingress.DuplicateBps))
+	metrics.AgoraSubscriptions.WithLabelValues(agora.IngressKindAudio).Set(float64(ingress.AudioSubs))
+	metrics.AgoraSubscriptions.WithLabelValues(agora.IngressKindVideoHigh).Set(float64(ingress.VideoHighSubs))
+	metrics.AgoraSubscriptions.WithLabelValues(agora.IngressKindVideoLow).Set(float64(ingress.VideoLowSubs))
 
 	rpt := protocol.WorkerStatusReport{
 		WorkerID:               s.cfg.WorkerID,
@@ -196,6 +210,10 @@ func (s *RTCService) BuildStatusReport() protocol.WorkerStatusReport {
 		Draining:               s.draining.Load(),
 		UpdatedAtUnixMs:        time.Now().UnixMilli(),
 		ParticipantSIDs:        sids,
+
+		IngressBitrateBps:          ingress.TotalBps,
+		IngressDuplicateBitrateBps: ingress.DuplicateBps,
+		MaxIngressBitrateBps:       int64(s.cfg.MaxIngressMbps) * 1_000_000,
 	}
 	rpt.LoadScore = rpt.ComputeLoadScore()
 	return rpt

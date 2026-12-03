@@ -199,6 +199,9 @@ func (d *Dispatcher) selectWorker(isReconnect bool, sid string) (*workerNode, er
 		if n.report.MaxParticipants > 0 && n.report.ActiveParticipants >= n.report.MaxParticipants {
 			continue
 		}
+		if n.report.IngressFull() {
+			continue
+		}
 		if n.report.LoadScore < bestScore {
 			bestScore = n.report.LoadScore
 			best = n

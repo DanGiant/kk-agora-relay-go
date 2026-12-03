@@ -66,6 +66,30 @@ var (
 		Help:      "Total L2 video transcode fallback requests rejected due to worker concurrency limit.",
 	})
 
+	AgoraIngressBitrateBps = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Namespace: namespace,
+		Name:      "agora_ingress_bitrate_bps",
+		Help:      "Worker-wide SD-RTN -> gateway ingress bitrate (sum over all per-participant subscriptions), by kind (audio, video).",
+	}, []string{"kind"})
+
+	AgoraIngressDuplicateBitrateBps = promauto.NewGauge(prometheus.GaugeOpts{
+		Namespace: namespace,
+		Name:      "agora_ingress_duplicate_bitrate_bps",
+		Help:      "Extra ingress bitrate caused by the same remote stream being pulled by k>1 local connections of one channel (sum - max).",
+	})
+
+	AgoraSubscriptions = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Namespace: namespace,
+		Name:      "agora_subscriptions_active",
+		Help:      "Active Agora subscriptions held by the worker, by kind (audio, video_high, video_low).",
+	}, []string{"kind"})
+
+	AgoraIngressVideoBytesTotal = promauto.NewCounter(prometheus.CounterOpts{
+		Namespace: namespace,
+		Name:      "agora_ingress_video_bytes_total",
+		Help:      "Measured encoded video bytes received from Agora (EncodedFrameOnly subscriptions only).",
+	})
+
 	CgoCallbackDropsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Namespace: namespace,
 		Name:      "cgo_callback_drops_total",

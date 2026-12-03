@@ -15,6 +15,7 @@ type Session struct {
 	audioMixMode   bool
 	conn           ConnectionDriver
 	intraThrottler *IntraRequestThrottler
+	ingress        *IngressMeter
 
 	pubMu          sync.Mutex
 	audioPublished bool
@@ -34,6 +35,15 @@ func NewSession(engine EngineDriver, channelID, uid string, audioMixMode bool, c
 		}
 	}
 
+	meter := NewIngressMeter(DefaultIngressEstimates())
+	if rawOnVideo := cb.OnEncodedVideoFrame; rawOnVideo != nil {
+		cb.OnEncodedVideoFrame = func(frame EncodedVideoFrame) {
+			// 先计量再转交：下游可能立即归还 frame.Data 缓冲
+			meter.RecordVideoBytes(frame.RemoteUID, len(frame.Data))
+			rawOnVideo(frame)
+		}
+	}
+
 	conn, err := engine.NewConnection(cb)
 	if err != nil {
 		return nil, err
@@ -44,6 +54,7 @@ func NewSession(engine EngineDriver, channelID, uid string, audioMixMode bool, c
 		uid:          uid,
 		audioMixMode: audioMixMode,
 		conn:         conn,
+		ingress:      meter,
 	}
 	s.intraThrottler = NewIntraRequestThrottler(func(remoteUID string) {
 		if !s.closed.Load() {
@@ -128,17 +139,25 @@ func (s *Session) PushEncodedVideo(data []byte, codec VideoCodecType, isKeyFrame
 	return s.conn.PushEncodedVideo(data, codec, isKeyFrame, width, height, fps, streamType)
 }
 
+// SubscribeAudio 订阅远端音频。
+// 注意：混音模式（audioMixMode）只改变“下行给 H5 的轨道形态”（SDK 侧混成单路 PCM），
+// 并不改变声网侧的订阅关系——AutoSubscribeAudio 恒为 false，不显式订阅就不会有任何音频进入混音。
 func (s *Session) SubscribeAudio(remoteUID string) error {
-	if s.closed.Load() || s.audioMixMode {
+	if s.closed.Load() {
 		return nil
 	}
-	return s.conn.SubscribeAudio(remoteUID)
+	if err := s.conn.SubscribeAudio(remoteUID); err != nil {
+		return err
+	}
+	s.ingress.SetAudio(remoteUID, true)
+	return nil
 }
 
 func (s *Session) UnsubscribeAudio(remoteUID string) error {
-	if s.closed.Load() || s.audioMixMode {
+	if s.closed.Load() {
 		return nil
 	}
+	s.ingress.SetAudio(remoteUID, false)
 	return s.conn.UnsubscribeAudio(remoteUID)
 }
 
@@ -146,7 +165,11 @@ func (s *Session) SubscribeVideo(remoteUID string, opts VideoSubOptions) error {
 	if s.closed.Load() {
 		return nil
 	}
-	return s.conn.SubscribeVideo(remoteUID, opts)
+	if err := s.conn.SubscribeVideo(remoteUID, opts); err != nil {
+		return err
+	}
+	s.ingress.SetVideo(remoteUID, opts)
+	return nil
 }
 
 func (s *Session) UnsubscribeVideo(remoteUID string) error {
@@ -154,7 +177,18 @@ func (s *Session) UnsubscribeVideo(remoteUID string) error {
 		return nil
 	}
 	s.intraThrottler.RemovePeer(remoteUID)
+	s.ingress.RemoveVideo(remoteUID)
 	return s.conn.UnsubscribeVideo(remoteUID)
+}
+
+// SetIngressEstimates 设置无法实测时使用的名义入口码率
+func (s *Session) SetIngressEstimates(est IngressEstimates) {
+	s.ingress.SetEstimates(est)
+}
+
+// IngressSnapshot 返回本 Session 当前从 SD-RTN 拉取的订阅与码率快照
+func (s *Session) IngressSnapshot() IngressSnapshot {
+	return s.ingress.Snapshot()
 }
 
 // RequestRemoteKeyframe 经 1s 尾部补发节流器请求远端声网客户端重发关键帧
@@ -177,6 +211,7 @@ func (s *Session) Close() {
 		return
 	}
 	s.intraThrottler.Close()
+	s.ingress.Reset()
 	s.conn.DisconnectAndRelease()
 	metrics.ActiveAgoraConnections.Dec()
 }

@@ -25,31 +25,32 @@ type WorkerEntry struct {
 
 // WorkerConfig 媒体中继工作进程配置
 type WorkerConfig struct {
-	WorkerID               string        `yaml:"worker_id"`
-	UDSPath                string        `yaml:"uds_path"`
-	HTTPListenAddr         string        `yaml:"http_listen_addr"`
-	MetricsAddr            string        `yaml:"metrics_addr"`
-	DispatcherReportURL    string        `yaml:"dispatcher_report_url"`
-	JWTSecret              string        `yaml:"jwt_secret"`
-	MaxParticipants        int           `yaml:"max_participants"`
-	MaxVideoTranscoders    int           `yaml:"max_video_transcoders"`
-	ReconnectGracePeriod   time.Duration `yaml:"reconnect_grace_period"`
-	NegotiateDebounce      time.Duration `yaml:"negotiate_debounce"`
-	PingInterval           time.Duration `yaml:"ping_interval"`
-	PingTimeout            time.Duration `yaml:"ping_timeout"`
-	WebRTC                 WebRTCConfig  `yaml:"webrtc"`
-	Agora                  AgoraConfig   `yaml:"agora"`
-	KMS                    KMSConfig     `yaml:"kms"`
-	TURN                   TURNConfig    `yaml:"turn"`
+	WorkerID             string        `yaml:"worker_id"`
+	UDSPath              string        `yaml:"uds_path"`
+	HTTPListenAddr       string        `yaml:"http_listen_addr"`
+	MetricsAddr          string        `yaml:"metrics_addr"`
+	DispatcherReportURL  string        `yaml:"dispatcher_report_url"`
+	JWTSecret            string        `yaml:"jwt_secret"`
+	MaxParticipants      int           `yaml:"max_participants"`
+	MaxVideoTranscoders  int           `yaml:"max_video_transcoders"`
+	MaxIngressMbps       int           `yaml:"max_ingress_mbps"` // 本 Worker 入口带宽（SD-RTN->网关）软上限，0 表示不限制；超限后不再接收新会话
+	ReconnectGracePeriod time.Duration `yaml:"reconnect_grace_period"`
+	NegotiateDebounce    time.Duration `yaml:"negotiate_debounce"`
+	PingInterval         time.Duration `yaml:"ping_interval"`
+	PingTimeout          time.Duration `yaml:"ping_timeout"`
+	WebRTC               WebRTCConfig  `yaml:"webrtc"`
+	Agora                AgoraConfig   `yaml:"agora"`
+	KMS                  KMSConfig     `yaml:"kms"`
+	TURN                 TURNConfig    `yaml:"turn"`
 }
 
 type WebRTCConfig struct {
-	UDPPort     int      `yaml:"udp_port"`
-	TCPPort     int      `yaml:"tcp_port"`
-	NAT1To1IPs  []string `yaml:"nat_1to1_ips"`
-	EnableH265  bool     `yaml:"enable_h265"`
-	EnableAV1   bool     `yaml:"enable_av1"`
-	MTUSize     uint16   `yaml:"mtu_size"`
+	UDPPort    int      `yaml:"udp_port"`
+	TCPPort    int      `yaml:"tcp_port"`
+	NAT1To1IPs []string `yaml:"nat_1to1_ips"`
+	EnableH265 bool     `yaml:"enable_h265"`
+	EnableAV1  bool     `yaml:"enable_av1"`
+	MTUSize    uint16   `yaml:"mtu_size"`
 }
 
 type AgoraConfig struct {
@@ -57,6 +58,11 @@ type AgoraConfig struct {
 	UseStringUID bool   `yaml:"use_string_uid"`
 	AudioMixMode bool   `yaml:"audio_mix_mode"` // 大型多聊可选服务端混音单轨模式
 	LogPath      string `yaml:"log_path"`
+
+	// 入口带宽（SD-RTN -> 网关）无法实测时使用的名义码率，单位 kbps；0 表示使用内置默认值
+	IngressEstAudioKbps     int `yaml:"ingress_est_audio_kbps"`
+	IngressEstVideoHighKbps int `yaml:"ingress_est_video_high_kbps"`
+	IngressEstVideoLowKbps  int `yaml:"ingress_est_video_low_kbps"`
 }
 
 type KMSConfig struct {
@@ -71,9 +77,9 @@ type KMSConfig struct {
 }
 
 type TURNConfig struct {
-	URLs       []string      `yaml:"urls"`
-	SharedKey  string        `yaml:"shared_key"`
-	CredTTL    time.Duration `yaml:"cred_ttl"`
+	URLs      []string      `yaml:"urls"`
+	SharedKey string        `yaml:"shared_key"`
+	CredTTL   time.Duration `yaml:"cred_ttl"`
 }
 
 func DefaultDispatcherConfig() *DispatcherConfig {

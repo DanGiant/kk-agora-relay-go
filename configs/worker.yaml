@@ -6,6 +6,8 @@ dispatcher_report_url: "http://127.0.0.1:7880/internal/worker/report"
 jwt_secret: "dev-gateway-jwt-secret-change-me"
 max_participants: 30
 max_video_transcoders: 4
+# 入口带宽软上限（Mbps，SD-RTN -> 网关）。建议取网卡带宽的 60%~70%；0 表示不限制
+max_ingress_mbps: 0
 reconnect_grace_period: 30s
 negotiate_debounce: 60ms
 ping_interval: 10s
@@ -24,6 +26,10 @@ agora:
   use_string_uid: false
   audio_mix_mode: false
   log_path: "./logs/agora_sdk.log"
+  # 入口带宽名义估值（kbps）：仅在无法实测时使用（音频 / L2 YUV 视频 / 订阅预热期），0 为内置默认
+  ingress_est_audio_kbps: 40
+  ingress_est_video_high_kbps: 1000
+  ingress_est_video_low_kbps: 250
 
 kms:
   endpoint: ""

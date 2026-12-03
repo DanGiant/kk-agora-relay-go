@@ -229,11 +229,30 @@ type WorkerStatusReport struct {
 	LoadScore              float64  `json:"loadScore"`
 	UpdatedAtUnixMs        int64    `json:"updatedAtUnixMs"`
 	ParticipantSIDs        []string `json:"participantSids"`
+
+	// 入口带宽（SD-RTN -> 网关）：每个 Participant 独占一条声网连接，同一路远端流被 k 个本地订阅方各拉一次
+	IngressBitrateBps          int64 `json:"ingressBitrateBps"`          // Σ 全部订阅的码率
+	IngressDuplicateBitrateBps int64 `json:"ingressDuplicateBitrateBps"` // 其中因同频道重复拉取同一路流而多出的部分（信息项，不计入评分）
+	MaxIngressBitrateBps       int64 `json:"maxIngressBitrateBps"`       // 软上限，0 表示不限制
 }
+
+// 负载评分权重
+const (
+	loadWeightParticipant = 1.0
+	loadWeightDownlink    = 0.25
+	loadWeightTranscoder  = 4.0
+	loadWeightIngressMbps = 0.5 // 每 1 Mbps 入口带宽折算的评分
+)
 
 // ComputeLoadScore 按多维权重计算 Worker 实时负载评分
 func (r *WorkerStatusReport) ComputeLoadScore() float64 {
-	return 1.0*float64(r.ActiveParticipants) +
-		0.25*float64(r.ActiveDownlinkTracks) +
-		4.0*float64(r.ActiveVideoTranscoders)
+	return loadWeightParticipant*float64(r.ActiveParticipants) +
+		loadWeightDownlink*float64(r.ActiveDownlinkTracks) +
+		loadWeightTranscoder*float64(r.ActiveVideoTranscoders) +
+		loadWeightIngressMbps*float64(r.IngressBitrateBps)/1e6
+}
+
+// IngressFull 入口带宽是否已达软上限（达到后 Dispatcher 不再向该 Worker 分配新会话）
+func (r *WorkerStatusReport) IngressFull() bool {
+	return r.MaxIngressBitrateBps > 0 && r.IngressBitrateBps >= r.MaxIngressBitrateBps
 }

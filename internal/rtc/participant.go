@@ -252,6 +252,11 @@ func NewParticipant(ctx context.Context, p ParticipantParams) (*Participant, err
 		return nil, err
 	}
 	pt.agoraSess = agoraSess
+	agoraSess.SetIngressEstimates(agora.IngressEstimates{
+		AudioBps:     int64(p.WorkerCfg.Agora.IngressEstAudioKbps) * 1000,
+		VideoHighBps: int64(p.WorkerCfg.Agora.IngressEstVideoHighKbps) * 1000,
+		VideoLowBps:  int64(p.WorkerCfg.Agora.IngressEstVideoLowKbps) * 1000,
+	})
 	pt.bridge = bridge.NewMediaBridge(pt, agoraSess, p.TranscodeLimiter, audioMixMode, p.WorkerCfg.WebRTC.MTUSize)
 	pt.subMgr = NewSubscriptionManager(p.AutoSubscribe && p.Claims.CanSubscribe, agoraSess, pt.bridge)
 
@@ -290,11 +295,14 @@ func (p *Participant) Start() error {
 	return nil
 }
 
-func (p *Participant) SID() string              { return p.sid }
-func (p *Participant) ChannelID() string        { return p.channelID }
-func (p *Participant) UID() string              { return p.uid }
-func (p *Participant) State() ParticipantState  { return ParticipantState(p.state.Load()) }
-func (p *Participant) DownlinkTrackCount() int  { return p.bridge.ActiveDownlinkTrackCount() }
+func (p *Participant) SID() string             { return p.sid }
+func (p *Participant) ChannelID() string       { return p.channelID }
+func (p *Participant) UID() string             { return p.uid }
+func (p *Participant) State() ParticipantState { return ParticipantState(p.state.Load()) }
+func (p *Participant) DownlinkTrackCount() int { return p.bridge.ActiveDownlinkTrackCount() }
+
+// IngressSnapshot 返回本 Participant 的声网连接当前从 SD-RTN 拉取的订阅与码率
+func (p *Participant) IngressSnapshot() agora.IngressSnapshot { return p.agoraSess.IngressSnapshot() }
 
 // HandleSignalRequest 处理客户端上行 WebSocket 信令请求
 func (p *Participant) HandleSignalRequest(ctx context.Context, req *protocol.SignalRequest) {
