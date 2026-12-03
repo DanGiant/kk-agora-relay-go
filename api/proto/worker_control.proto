@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+package kk.relay.worker.v1;
+
+option go_package = "github.com/kk-rtc/kk-agora-relay-go/pkg/protocol;protocol";
+
+message WorkerStatusReport {
+  string worker_id = 1;
+  string uds_path = 2;
+  uint32 udp_port = 3;
+  uint32 tcp_port = 4;
+  int32 active_participants = 5;
+  int32 active_downlink_tracks = 6;
+  int32 active_video_transcoders = 7;
+  bool draining = 8;
+  double load_score = 9;
+  int64 updated_at_unix_ms = 10;
+  repeated string participant_sids = 11;
+}

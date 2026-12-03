@@ -1,0 +1,211 @@
+syntax = "proto3";
+
+package kk.relay.signal.v1;
+
+option go_package = "github.com/kk-rtc/kk-agora-relay-go/pkg/protocol;protocol";
+
+enum SignalTarget {
+  SIGNAL_TARGET_PUBLISHER = 0;
+  SIGNAL_TARGET_SUBSCRIBER = 1;
+}
+
+enum TrackType {
+  TRACK_TYPE_AUDIO = 0;
+  TRACK_TYPE_VIDEO = 1;
+  TRACK_TYPE_DATA = 2;
+}
+
+enum VideoQuality {
+  VIDEO_QUALITY_LOW = 0;
+  VIDEO_QUALITY_MEDIUM = 1;
+  VIDEO_QUALITY_HIGH = 2;
+  VIDEO_QUALITY_OFF = 3;
+}
+
+enum StreamState {
+  STREAM_STATE_ACTIVE = 0;
+  STREAM_STATE_PAUSED = 1;
+  STREAM_STATE_CODEC_FALLBACK_AUDIO = 2;
+}
+
+message SessionDescription {
+  string type = 1; // "offer" | "answer"
+  string sdp = 2;
+  uint64 negotiation_seq = 3;
+}
+
+message TrickleMessage {
+  SignalTarget target = 1;
+  string candidate_init = 2; // JSON serialized RTCIceCandidateInit
+}
+
+message ICEServer {
+  repeated string urls = 1;
+  string username = 2;
+  string credential = 3;
+}
+
+message SimulcastLayer {
+  VideoQuality quality = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+  uint32 max_bitrate = 4;
+  uint32 max_fps = 5;
+  string rid = 6;
+}
+
+message TrackInfo {
+  string sid = 1;
+  string cid = 2;
+  TrackType type = 3;
+  string name = 4;
+  bool muted = 5;
+  uint32 width = 6;
+  uint32 height = 7;
+  string mime_type = 8;
+  repeated SimulcastLayer layers = 9;
+}
+
+message ParticipantInfo {
+  string sid = 1;
+  string uid = 2;
+  string state = 3;
+  repeated TrackInfo tracks = 4;
+  bool is_publisher = 5;
+}
+
+message JoinResponse {
+  string participant_sid = 1;
+  string channel_id = 2;
+  string uid = 3;
+  bool subscriber_primary = 4;
+  repeated ICEServer ice_servers = 5;
+  SessionDescription subscriber_offer = 6;
+  repeated ParticipantInfo other_participants = 7;
+  int32 ping_interval_sec = 8;
+  int32 ping_timeout_sec = 9;
+  string server_version = 10;
+}
+
+message AddTrackRequest {
+  string cid = 1;
+  string name = 2;
+  TrackType type = 3;
+  uint32 width = 4;
+  uint32 height = 5;
+  bool muted = 6;
+  repeated SimulcastLayer layers = 7;
+}
+
+message TrackPublishedResponse {
+  string cid = 1;
+  TrackInfo track = 2;
+}
+
+message MuteTrackRequest {
+  string sid = 1;
+  TrackType type = 2;
+  bool muted = 3;
+}
+
+message UpdateSubscription {
+  repeated string remote_uids = 1;
+  bool subscribe_audio = 2;
+  bool subscribe_video = 3;
+  VideoQuality video_quality = 4;
+}
+
+message UpdateTrackSettings {
+  string remote_uid = 1;
+  bool disabled = 2;
+  VideoQuality quality = 3;
+  uint32 fps = 4;
+}
+
+message ParticipantUpdate {
+  repeated ParticipantInfo participants = 1;
+}
+
+message SpeakerInfo {
+  string uid = 1;
+  float level = 2;
+  bool active = 3;
+}
+
+message SpeakersChanged {
+  repeated SpeakerInfo speakers = 1;
+}
+
+message SubscribedQualityUpdate {
+  string track_sid = 1;
+  uint32 target_bitrate_bps = 2;
+  repeated SimulcastLayer subscribed_layers = 3;
+}
+
+message StreamStateInfo {
+  string participant_uid = 1;
+  string track_sid = 2;
+  StreamState state = 3;
+  string reason = 4;
+}
+
+message StreamStateUpdate {
+  repeated StreamStateInfo stream_states = 1;
+}
+
+message SyncState {
+  SessionDescription subscriber_answer = 1;
+  repeated AddTrackRequest published_tracks = 2;
+  uint64 last_received_seq = 3;
+}
+
+message LeaveMessage {
+  bool can_reconnect = 1;
+  string reason = 2;
+}
+
+message PingMessage {
+  int64 timestamp = 1;
+  int64 rtt = 2;
+}
+
+message PongMessage {
+  int64 last_ping_timestamp = 1;
+  int64 timestamp = 2;
+}
+
+message SignalRequest {
+  uint64 req_id = 1;
+  oneof message {
+    SessionDescription offer = 2;
+    SessionDescription answer = 3;
+    TrickleMessage trickle = 4;
+    AddTrackRequest add_track = 5;
+    MuteTrackRequest mute = 6;
+    UpdateSubscription subscription = 7;
+    UpdateTrackSettings track_setting = 8;
+    SyncState sync_state = 9;
+    string refresh_token = 10;
+    LeaveMessage leave = 11;
+    PingMessage ping = 12;
+  }
+}
+
+message SignalResponse {
+  uint64 seq_id = 1;
+  oneof message {
+    JoinResponse join = 2;
+    SessionDescription offer = 3;
+    SessionDescription answer = 4;
+    TrickleMessage trickle = 5;
+    TrackPublishedResponse track_published = 6;
+    ParticipantUpdate update = 7;
+    SpeakersChanged speakers_changed = 8;
+    SubscribedQualityUpdate subscribed_quality = 9;
+    StreamStateUpdate stream_state_update = 10;
+    MuteTrackRequest mute = 11;
+    LeaveMessage leave = 12;
+    PongMessage pong = 13;
+    string error = 14;
+  }
+}

@@ -1,0 +1,39 @@
+worker_id: "worker-1"
+uds_path: "/tmp/kk-relay-worker-1.sock"
+http_listen_addr: ":7881"
+metrics_addr: ":9091"
+dispatcher_report_url: "http://127.0.0.1:7880/internal/worker/report"
+jwt_secret: "dev-gateway-jwt-secret-change-me"
+max_participants: 30
+max_video_transcoders: 4
+reconnect_grace_period: 30s
+negotiate_debounce: 60ms
+ping_interval: 10s
+ping_timeout: 20s
+
+webrtc:
+  udp_port: 20001
+  tcp_port: 20001
+  nat_1to1_ips: []
+  enable_h265: false
+  enable_av1: false
+  mtu_size: 1200
+
+agora:
+  app_id: "your-agora-app-id"
+  use_string_uid: false
+  audio_mix_mode: false
+  log_path: "./logs/agora_sdk.log"
+
+kms:
+  endpoint: ""
+  dev_encryption_mode: "AES_256_GCM2"
+  dev_encryption_key: ""
+  dev_encryption_salt_hex: ""
+
+turn:
+  urls:
+    - "turn:127.0.0.1:3478?transport=udp"
+    - "turn:127.0.0.1:3478?transport=tcp"
+  shared_key: "dev-coturn-shared-secret"
+  cred_ttl: 12h

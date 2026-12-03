@@ -1,0 +1,9 @@
+listen_addr: ":7880"
+metrics_addr: ":9090"
+jwt_secret: "dev-gateway-jwt-secret-change-me"
+session_anchor_ttl: 45s
+worker_timeout: 6s
+static_workers:
+  - worker_id: "worker-1"
+    uds_path: "/tmp/kk-relay-worker-1.sock"
+    http_addr: "127.0.0.1:7881"
