@@ -48,7 +48,7 @@ func newMixTestPair(t *testing.T, mix bool) (listener, speaker *Session, rec *pc
 		t.Fatal(err)
 	}
 	for _, s := range []*Session{listener, speaker} {
-		if err := s.Connect(&kms.ChannelCredentials{}); err != nil {
+		if err := s.Connect("test-token", &kms.ChannelCredentials{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -114,7 +114,7 @@ func TestSessionIngressTracksEncodedVideo(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []*Session{listener, speaker} {
-		if err := s.Connect(&kms.ChannelCredentials{}); err != nil {
+		if err := s.Connect("test-token", &kms.ChannelCredentials{}); err != nil {
 			t.Fatal(err)
 		}
 	}

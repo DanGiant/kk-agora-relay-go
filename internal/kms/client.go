@@ -26,9 +26,9 @@ const (
 	EncryptionSM4128ECB  EncryptionMode = "SM4_128_ECB"
 )
 
-// ChannelCredentials 从业务 KMS 获取的频道敏感凭证（仅在 Worker 进程内存中瞬时存活）
+// ChannelCredentials 从业务 KMS 获取的频道加密凭证（仅在 Worker 进程内存中瞬时存活）。
+// 声网 rtcToken 不在此结构中：它由业务系统签发并由客户端随入会请求传入。
 type ChannelCredentials struct {
-	RTCToken          string
 	EncryptionMode    EncryptionMode
 	EncryptionKey     []byte // 使用 []byte 存储以便 EnableEncryption 后原地擦除
 	EncryptionKdfSalt []byte // GCM2 模式下严格为 32 字节
@@ -57,7 +57,6 @@ type kmsRequest struct {
 }
 
 type kmsResponse struct {
-	RTCToken          string `json:"rtcToken"`
 	EncryptionMode    string `json:"encryptionMode"`
 	EncryptionKey     string `json:"encryptionKey"`
 	EncryptionSaltHex string `json:"encryptionSaltHex"`
@@ -139,7 +138,7 @@ func (c *mTLSClient) AcquireChannelCredentials(ctx context.Context, channelID, u
 		return nil, fmt.Errorf("decode kms response: %w", err)
 	}
 
-	return buildCredentials(parsed.RTCToken, parsed.EncryptionMode, parsed.EncryptionKey, parsed.EncryptionSaltHex)
+	return buildCredentials(parsed.EncryptionMode, parsed.EncryptionKey, parsed.EncryptionSaltHex)
 }
 
 type devStaticProvider struct {
@@ -156,16 +155,15 @@ func (d *devStaticProvider) AcquireChannelCredentials(_ context.Context, channel
 		sum := sha256.Sum256([]byte("salt:" + channelID))
 		saltHex = hex.EncodeToString(sum[:])
 	}
-	return buildCredentials(d.cfg.DevStaticAppToken, d.cfg.DevEncryptionMode, key, saltHex)
+	return buildCredentials(d.cfg.DevEncryptionMode, key, saltHex)
 }
 
-func buildCredentials(rtcToken, modeStr, keyStr, saltHex string) (*ChannelCredentials, error) {
+func buildCredentials(modeStr, keyStr, saltHex string) (*ChannelCredentials, error) {
 	mode := EncryptionMode(modeStr)
 	if mode == "" {
 		mode = EncryptionNone
 	}
 	creds := &ChannelCredentials{
-		RTCToken:       rtcToken,
 		EncryptionMode: mode,
 	}
 	if mode == EncryptionNone || keyStr == "" {

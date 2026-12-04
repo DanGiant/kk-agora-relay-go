@@ -4,12 +4,16 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/kk-rtc/kk-agora-relay-go/pkg/protocol"
 )
+
+// ErrJoinRequired 连接建立后的首条信令不是 join 请求
+var ErrJoinRequired = errors.New("first signal must be join request")
 
 // WSSignalConn 封装单条客户端 WebSocket 连接，实现 rtc.ResponseSink 并提供并发安全发送与超时守护
 type WSSignalConn struct {
@@ -56,6 +60,37 @@ func (c *WSSignalConn) WriteResponse(resp *protocol.SignalResponse) error {
 		c.Close()
 		return websocket.CloseError{Code: websocket.StatusPolicyViolation}
 	}
+}
+
+// RejectAndClose 同步写出错误信令后立即关闭连接（避免 Close 与异步写队列竞争导致错误丢失）
+func (c *WSSignalConn) RejectAndClose(msg string) {
+	defer c.Close()
+	payload, err := c.codec.MarshalResponse(&protocol.SignalResponse{Error: msg})
+	if err != nil {
+		return
+	}
+	msgType := websocket.MessageText
+	if c.codec.IsBinary() {
+		msgType = websocket.MessageBinary
+	}
+	writeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = c.ws.Write(writeCtx, msgType, payload)
+}
+
+// ReadJoinRequest 读取连接建立后的第一条信令，必须为 join（携带声网 appId 与 rtcToken）
+func (c *WSSignalConn) ReadJoinRequest(ctx context.Context, timeout time.Duration) (*protocol.JoinRequest, error) {
+	readCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	_, data, err := c.ws.Read(readCtx)
+	if err != nil {
+		return nil, err
+	}
+	req, err := c.codec.UnmarshalRequest(data)
+	if err != nil || req == nil || req.Join == nil {
+		return nil, ErrJoinRequired
+	}
+	return req.Join, nil
 }
 
 func (c *WSSignalConn) ReadLoop(ctx context.Context, readTimeout time.Duration, onReq func(context.Context, *protocol.SignalRequest)) {

@@ -2,7 +2,7 @@
 
 面向 Web / H5 客户端的 **声网（Agora）服务端 WebRTC 中继接入服务**。
 
-浏览器只需通过 WebSocket 信令 + 原生 `RTCPeerConnection` 接入本服务，即可与声网频道内的 iOS / Android / Windows / macOS Native 客户端及其他 H5 客户端实时互通。浏览器端无需集成声网 Web SDK，也不接触 `rtcToken`、`EncryptionKey`、`EncryptionKdfSalt` 等声网敏感信息。
+浏览器只需通过 WebSocket 信令 + 原生 `RTCPeerConnection` 接入本服务，即可与声网频道内的 iOS / Android / Windows / macOS Native 客户端及其他 H5 客户端实时互通。浏览器端无需集成声网 Web SDK，也不接触声网加密密钥（`EncryptionKey`、`EncryptionKdfSalt`）。声网 `rtcToken` 由业务系统签发，客户端仅在入会首帧 `join` 中携带。
 
 > 本项目**不是 SFU**。每个接入的 Participant 独占一条声网服务端连接（`RtcConnection`），单聊与多聊采用完全相同的模型，音视频媒体在能直通时按 RTP 包直接转发，仅在编解码不兼容时才转码。
 
@@ -125,6 +125,20 @@ wss://<gateway-domain>/rtc?access_token=<gatewayJwt>&protocol=proto&auto_subscri
 - `protocol` 取值 `proto`（默认，二进制帧）或 `json`（文本帧，便于调试）。
 - `auto_subscribe=0` 时进入按需订阅模式，由客户端通过 `subscription` 信令指定订阅对象。
 
+### 入会首帧 `join`（必需）
+
+声网 `rtcToken` 由业务系统签发，与 `gatewayJwt` 一同下发给客户端。**不放在 URL 中**，而是在 WebSocket 建立后的第一条信令发送：
+
+```json
+{ "join": { "appId": "<声网 App ID>", "rtcToken": "<业务签发的 rtcToken>" } }
+```
+
+- 必须在连接建立后 10 秒内发送，且必须是第一条信令；否则返回 `error` 并关闭连接。
+- `appId` 必须与中继配置 `agora.app_id` 完全一致，否则拒绝。
+- `rtcToken` 不能为空；它的 `uid` 必须与 `gatewayJwt` 的 `uid` 一致，由声网服务端校验。
+- 新建会话与闪断重连都需要发送。重连时携带的 `rtcToken` 会用于续期。
+- Token 过期前，客户端向业务系统重新获取后发送 `{ "refreshRtcToken": "<新 rtcToken>" }`，中继调用 `RenewToken`。
+
 ### gatewayJwt 声明
 
 | 字段 | 说明 |
@@ -244,7 +258,7 @@ go test -tags opus_cgo ./internal/bridge/...   # 启用 libopus 的音频测试
 当前测试覆盖：
 
 - `internal/bridge`：Opus TOC 解析、关键帧请求 1 秒节流合并、H.264 直通与 H.265 自动回退转码。
-- `internal/service`：端到端场景，包括 JWT 接入、双 PC 协商、双用户入房通知，以及 30 秒窗口内的 `sid` 闪断重连与 ICE Restart。
+- `internal/service`：端到端场景，包括 JWT 接入、首帧 `join` 下发声网 `rtcToken`、双 PC 协商、双用户入房通知，以及 30 秒窗口内的 `sid` 闪断重连与 ICE Restart；并验证错误 `appId`、缺失 Token、非 `join` 首帧会被拒绝且不创建会话。
 
 ---
 

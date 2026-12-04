@@ -94,7 +94,7 @@ func TestVideoDownlinkPassThroughAndH265Fallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sessA.Close()
-	_ = sessA.Connect(&kms.ChannelCredentials{EncryptionMode: kms.EncryptionNone})
+	_ = sessA.Connect("test-token", &kms.ChannelCredentials{EncryptionMode: kms.EncryptionNone})
 
 	host := &mockSubHost{
 		supported: map[agora.VideoCodecType]webrtc.RTPCodecCapability{

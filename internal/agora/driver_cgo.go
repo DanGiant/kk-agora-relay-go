@@ -220,7 +220,7 @@ func (d *cgoConnectionDriver) registerObservers() {
 	})
 }
 
-func (d *cgoConnectionDriver) EnableEncryptionAndConnect(channelID, uid string, creds *kms.ChannelCredentials, audioMixMode bool) error {
+func (d *cgoConnectionDriver) EnableEncryptionAndConnect(rtcToken, channelID, uid string, creds *kms.ChannelCredentials, audioMixMode bool) error {
 	if creds != nil && creds.EncryptionMode != kms.EncryptionNone && len(creds.EncryptionKey) > 0 {
 		encCfg := &agoraservice.EncryptionConfig{
 			EncryptionMode:              toAgoraEncryptionMode(creds.EncryptionMode),
@@ -272,11 +272,7 @@ func (d *cgoConnectionDriver) EnableEncryptionAndConnect(channelID, uid string, 
 		},
 	}, 0, nil)
 
-	token := ""
-	if creds != nil {
-		token = creds.RTCToken
-	}
-	if code := d.conn.Connect(token, channelID, uid); code != 0 {
+	if code := d.conn.Connect(rtcToken, channelID, uid); code != 0 {
 		return fmt.Errorf("conn.Connect failed with code=%d", code)
 	}
 	if streamID, code := d.conn.CreateDataStream(false, false); code == 0 {

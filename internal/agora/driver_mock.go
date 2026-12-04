@@ -54,7 +54,7 @@ type simulatedConn struct {
 	videoSubs  map[string]VideoSubOptions
 }
 
-func (c *simulatedConn) EnableEncryptionAndConnect(channelID, uid string, creds *kms.ChannelCredentials, audioMixMode bool) error {
+func (c *simulatedConn) EnableEncryptionAndConnect(_ string, channelID, uid string, creds *kms.ChannelCredentials, audioMixMode bool) error {
 	c.mu.Lock()
 	c.channelID = channelID
 	c.uid = uid

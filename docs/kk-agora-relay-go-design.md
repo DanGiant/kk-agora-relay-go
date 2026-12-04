@@ -10,7 +10,7 @@
 
 ### 1.1 系统定位：声网服务端中继接入服务（非 SFU）
 
-`kk-agora-relay-go` 是一个专为 Web / H5 客户端构建的 **声网（Agora）服务端 WebRTC 中继接入服务**，核心使命是让标准浏览器在不集成声网 Web SDK、不接触任何声网频道加密密钥（`EncryptionKey` / `EncryptionKdfSalt`）及声网 `rtcToken` 的前提下，通过标准 WebSocket + 原生 `RTCPeerConnection` 与声网频道内的 iOS / Android / Windows / macOS Native 客户端及其他 H5 客户端实现高质量、端到端密文隔离的实时音视频互通。
+`kk-agora-relay-go` 是一个专为 Web / H5 客户端构建的 **声网（Agora）服务端 WebRTC 中继接入服务**，核心使命是让标准浏览器在不集成声网 Web SDK、不接触任何声网频道加密密钥（`EncryptionKey` / `EncryptionKdfSalt`）的前提下，通过标准 WebSocket + 原生 `RTCPeerConnection` 与声网频道内的 iOS / Android / Windows / macOS Native 客户端及其他 H5 客户端实现高质量、端到端密文隔离的实时音视频互通。声网 `rtcToken` 由业务系统签发，与 `gatewayJwt` 一同下发给客户端，客户端在入会首帧 `join` 中交给中继（详见第二章接入握手与 2.4 节信令契约）。
 
 在架构边界上，`kk-agora-relay-go` 严格遵循以下三条核心铁律：
 
@@ -30,7 +30,7 @@
 ┌──────────────────────┐       HTTPS (业务登录 / 申请接入票据)       ┌─────────────────────────────┐
 │     H5 / Web 客户端   │ ─────────────────────────────────────────► │  业务鉴权与密钥中心 (KMS)    │
 │  (WebSocket + 原生    │ ◄───────────────────────────────────────── │  - 签发 H5 gatewayJwt       │
-│   RTCPeerConnection) │       返回 gatewayJwt (不含声网密钥/Token)   │  - 签发声网 rtcToken        │
+│   RTCPeerConnection) │       返回 gatewayJwt + 声网 rtcToken        │  - 签发声网 rtcToken        │
 └──────────┬───────────┘                                            │  - 托管频道密钥 Key + Salt  │
            │ 1. WSS 信令 (/rtc, Protobuf / JSON 双协议支持)           └──────────────┬──────────────┘
            │ 2. WebRTC 媒体 (双 PC: Publisher + Subscriber, 单端口 UDPMux + TURN)     │ 内网 mTLS / gRPC
@@ -102,9 +102,10 @@ wss://<gateway-domain>/rtc?access_token=<gatewayJwt>&auto_subscribe=1&adaptive_s
 
 接入握手严格按以下时序执行：
 1. **HTTP 预检与验签**：升级 WebSocket 前校验 `gatewayJwt`（HMAC/Ed25519 签名、过期时间、`channelId`、`uid`、发布/订阅权限位）。若携带 `reconnect=1&sid=...`，由 `Dispatcher` 查询本地路由锚定表，将请求精准代理至原 `Participant` 驻留的 `Worker` 进程。
-2. **KMS 密钥与声网票据拉取**（仅新建会话执行）：`Worker` 通过内网 mTLS 调用 KMS `AcquireChannelCredentials(channelId, uid, role)`，获取声网 `rtcToken`、`EncryptionMode`、`EncryptionKey`、`EncryptionKdfSalt(32B)` 以及 `coturn` 临时 `username/credential`。
-3. **初始化 1:1 桥接实例**：创建 `Participant` -> 初始化 `TransportManager`（立即生成 `Subscriber PC` 初始 Offer）-> 初始化 `AgoraSession`（启用加密并异步调用 `Connect` 加入声网频道）。
-4. **下发首帧 `JoinResponse`**：WebSocket 升级完成后，第一条下行消息立即返回 `JoinResponse`（包含 `participantSid`、`iceServers`、`subscriberPrimary: true`、初始 `Subscriber Offer SDP`、服务端协商编解码能力列表）。
+2. **首帧 `join` 校验**（新建会话与闪断重连均执行）：WebSocket 建立后 10 秒内，客户端必须发送第一条信令 `join{appId, rtcToken}`。中继校验 `appId` 与配置 `agora.app_id` 完全一致、`rtcToken` 非空；任一不满足则回复 `error` 并立即关闭连接。中继不向业务系统请求 `rtcToken`，也不校验其内容（中继不持有 App Certificate），`rtcToken` 与 `uid` 的匹配由声网服务端在 `Connect` / `RenewToken` 时校验。
+3. **KMS 加密密钥拉取**（仅新建会话执行）：`Worker` 通过内网 mTLS 调用 KMS `AcquireChannelCredentials(channelId, uid, role)`，获取 `EncryptionMode`、`EncryptionKey`、`EncryptionKdfSalt(32B)` 以及 `coturn` 临时 `username/credential`。KMS 不再返回声网 `rtcToken`。
+4. **初始化 1:1 桥接实例**：创建 `Participant` -> 初始化 `TransportManager`（立即生成 `Subscriber PC` 初始 Offer）-> 初始化 `AgoraSession`（以客户端传入的 `rtcToken` 启用加密并异步调用 `Connect` 加入声网频道）。
+5. **下发首帧 `JoinResponse`**：第一条下行消息立即返回 `JoinResponse`（包含 `participantSid`、`iceServers`、`subscriberPrimary: true`、初始 `Subscriber Offer SDP`、服务端协商编解码能力列表）。
 
 #### 2. `SignalSource` / `ResponseSink` 解耦与双编码协议
 参考 LiveKit `WSSignalConnection` 设计，信令帧统一采用 `SignalRequest`（上行）与 `SignalResponse`（下行）Protobuf Schema 定义（基于 `google.golang.org/protobuf`）：
@@ -155,6 +156,7 @@ wss://<gateway-domain>/rtc?access_token=<gatewayJwt>&auto_subscribe=1&adaptive_s
 
 | 方向 | 消息类型 (`SignalRequest` / `SignalResponse`) | 核心职责与声网侧联动动作 |
 | --- | --- | --- |
+| C → S | `join` (`JoinRequest`) | 连接建立后的**首条**信令：携带 `appId` 与业务签发的声网 `rtcToken`；中继校验后以此加入声网频道 |
 | S → C | `join` (`JoinResponse`) | 下发 `participantSid`、`coturn` ICE Servers、初始 `Subscriber Offer`、编解码能力与房间配置 |
 | C → S | `add_track` (`AddTrackRequest`) | 客户端声明即将发布的轨道元数据（`cid`、`type`、Simulcast 分层信息、`muted`），预注册上行槽位 |
 | C ⇄ S | `offer` / `answer` (`SessionDescription`) | 携带 `target`（`PUBLISHER` 或 `SUBSCRIBER`）与 `negotiationSeq`，分路路由至对应 `PCTransport` |
@@ -166,7 +168,7 @@ wss://<gateway-domain>/rtc?access_token=<gatewayJwt>&auto_subscribe=1&adaptive_s
 | S → C | `speakers_changed` (`SpeakersChanged`) | 将声网 `OnAudioVolumeIndication` 转换为音量排序活跃说话人列表下发前端渲染声浪 |
 | S → C | `subscribed_quality` (`SubscribedQualityUpdate`) | 根据上行网络评估通知客户端动态开关 Simulcast 层级或调整编码器 `maxBitrate` |
 | C → S | `sync_state` (`SyncState`) | 闪断重连时上报客户端当前已持有的 `answer`、已发布轨道列表及 `lastReceivedSeq`，执行无损状态对齐 |
-| C → S | `refresh_token` / `leave` | 联动 KMS 换取新 `rtcToken` 调用 `conn.RenewToken`，或主动销毁 `Participant` 退出声网频道 |
+| C → S | `refresh_rtc_token` / `leave` | 客户端从业务系统获取新 `rtcToken` 后上送，中继调用 `conn.RenewToken`；或主动销毁 `Participant` 退出声网频道 |
 | C ⇄ S | `ping` / `pong` | 携带客户端时间戳与测量 RTT（`pingInterval=10s, pingTimeout=20s`），监控信令链路健康度 |
 
 ### 2.5 `Participant` 状态机与 30 秒闪断恢复机制
@@ -428,7 +430,7 @@ kk-agora-relay-go/
 │   └── pool/                         # 分级字节缓冲池 (MTU 1500B 池 / PCM 960B 池 / 视频帧 64KB~512KB 池)
 ├── internal/
 │   ├── dispatcher/                   # Worker 注册中心、多维负载评分调度器、sid 重连锚定表、UDS 代理
-│   ├── kms/                          # 业务 KMS mTLS 客户端 (拉取 rtcToken / Key / Salt / TURN 凭证)
+│   ├── kms/                          # 业务 KMS mTLS 客户端 (拉取加密 Key / Salt / TURN 凭证)
 │   ├── service/                      # 参考 livekit pkg/service:
 │   │   ├── rtcservice.go             #   /rtc WebSocket 升级、参数预检、Participant 生命周期托管
 │   │   └── ws_signal_conn.go         #   SignalSource / Sequenced ResponseSink 实现与 Ping/Pong
@@ -583,7 +585,8 @@ func (r *RemoteVideoRelay) HandleIncomingEncodedFrame(item EncodedFrameItem) {
 
 ### 7.1 安全与密钥隔离边界
 
-1. **客户端零声网敏感信息**：H5 浏览器仅持有网关短期签发的 `gatewayJwt`（有效期 5 分钟，绑定单次入会上下文）与 `coturn` 临时动态口令（HMAC-SHA1 限时凭证），前端代码与网络请求中绝不出现声网 `AppId`、`rtcToken`、`EncryptionKey`、`EncryptionKdfSalt`。
+1. **客户端不持有声网加密密钥**：H5 浏览器持有网关票据 `gatewayJwt`（有效期 5 分钟，绑定单次入会上下文）、业务系统签发的声网 `rtcToken`（短期有效，与 `uid` 绑定，仅用于入会与续期）以及 `coturn` 临时动态口令（HMAC-SHA1 限时凭证）。`EncryptionKey`、`EncryptionKdfSalt` 只由中继从 KMS 获取，任何情况下不下发到客户端。`rtcToken` 与 `appId` 不出现在 URL 查询串中，只在首帧 `join` 信令内传输；中继不记录其原文日志。
+   - 风险说明：`rtcToken` 是持有者即可进入该声网频道的 bearer 凭证。由于媒体已经过 `EnableEncryption` 加密且客户端拿不到加密密钥，即使 Token 泄露，攻击者也无法解密频道媒体，但仍可占用 uid 入会。因此 Token 有效期应尽量短，并由业务系统按 `uid`、`channelId` 签发。
 2. **声网云端零明文**：所有网关发往声网 SD-RTN 的媒体帧与 `DataStream` 均经 `EnableEncryption` 在本机内存内完成 `AES-256-GCM2` / `SM4-128-ECB` 加密，声网服务器仅做密文包路由。
 3. **KMS 强管控**：`Worker` 与 KMS 之间强制启用双向 mTLS，所有密钥严禁写入日志、CoreDump 或磁盘文件。
 

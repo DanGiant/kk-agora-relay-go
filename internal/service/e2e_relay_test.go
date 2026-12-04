@@ -110,6 +110,7 @@ func TestEndToEndMultiPartyRelayAndReconnect(t *testing.T) {
 		t.Fatalf("alice dial ws failed: %v", err)
 	}
 	defer wsAlice.Close(websocket.StatusNormalClosure, "")
+	sendJoin(t, ctx, wsAlice, wCfg.Agora.AppID, "agora-token-alice")
 
 	joinAlice := readSignalUntil(t, ctx, wsAlice, func(r *protocol.SignalResponse) bool {
 		return r.Join != nil
@@ -191,6 +192,7 @@ func TestEndToEndMultiPartyRelayAndReconnect(t *testing.T) {
 		t.Fatalf("bob dial ws failed: %v", err)
 	}
 	defer wsBob.Close(websocket.StatusNormalClosure, "")
+	sendJoin(t, ctx, wsBob, wCfg.Agora.AppID, "agora-token-bob")
 
 	_ = readSignalUntil(t, ctx, wsBob, func(r *protocol.SignalResponse) bool {
 		return r.Join != nil
@@ -220,6 +222,7 @@ func TestEndToEndMultiPartyRelayAndReconnect(t *testing.T) {
 		t.Fatalf("alice reconnect dial failed: %v", err)
 	}
 	defer wsAliceReconn.Close(websocket.StatusNormalClosure, "")
+	sendJoin(t, ctx, wsAliceReconn, wCfg.Agora.AppID, "agora-token-alice-renewed")
 
 	// 验证重连后立即收到网关主动触发的 Subscriber ICE Restart Offer，且总在线人数未翻倍（仍是 2 个 1:1 通道）
 	iceRestartOffer := readSignalUntil(t, ctx, wsAliceReconn, func(r *protocol.SignalResponse) bool {
@@ -230,6 +233,74 @@ func TestEndToEndMultiPartyRelayAndReconnect(t *testing.T) {
 	}
 	if got := rtcSvc.ActiveParticipantCount(); got != 2 {
 		t.Fatalf("expected exactly 2 active 1:1 participant channels after resume, got %d", got)
+	}
+}
+
+// sendJoin 连接建立后的首条信令：携带声网 appId 与业务签发的 rtcToken
+func sendJoin(t *testing.T, ctx context.Context, ws *websocket.Conn, appID, rtcToken string) {
+	t.Helper()
+	sendSignalJSON(t, ctx, ws, &protocol.SignalRequest{
+		Join: &protocol.JoinRequest{AppID: appID, RTCToken: rtcToken},
+	})
+}
+
+// TestJoinRejectsInvalidAppIDOrMissingToken 验证首条信令的 appId 与 rtcToken 校验
+func TestJoinRejectsInvalidAppIDOrMissingToken(t *testing.T) {
+	secret := "e2e-join-secret"
+	wCfg := config.DefaultWorkerConfig()
+	wCfg.JWTSecret = secret
+	wCfg.WebRTC.UDPPort = 0
+	wCfg.WebRTC.TCPPort = 0
+
+	agoraEngine := agora.NewDefaultEngine()
+	_ = agoraEngine.Init(wCfg.Agora)
+	defer agoraEngine.Shutdown()
+	wf, err := rtc.NewWebRTCFactory(wCfg.WebRTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wf.Close()
+	kmsProv, _ := kms.NewProvider(wCfg.KMS)
+	rtcSvc := service.NewRTCService(wCfg, wf, agoraEngine, kmsProv)
+	defer rtcSvc.Shutdown()
+
+	mux := http.NewServeMux()
+	rtcSvc.RegisterRoutes(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	tok, _ := auth.SignGatewayJWT(auth.GatewayClaims{ChannelID: "room_join", UID: "carol", CanPublish: true}, secret, time.Minute)
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/rtc?access_token=" + tok + "&protocol=json"
+
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+
+	cases := []struct {
+		name string
+		req  *protocol.SignalRequest
+	}{
+		{"wrong app id", &protocol.SignalRequest{Join: &protocol.JoinRequest{AppID: "someone-else", RTCToken: "t"}}},
+		{"missing rtc token", &protocol.SignalRequest{Join: &protocol.JoinRequest{AppID: wCfg.Agora.AppID}}},
+		{"not a join request", &protocol.SignalRequest{Ping: &protocol.PingMessage{Timestamp: 1}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ws, _, err := websocket.Dial(ctx, wsURL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ws.Close(websocket.StatusNormalClosure, "")
+			sendSignalJSON(t, ctx, ws, tc.req)
+			resp := readSignalUntil(t, ctx, ws, func(r *protocol.SignalResponse) bool {
+				return r.Error != ""
+			})
+			if resp.Join != nil {
+				t.Fatal("join must not be granted")
+			}
+		})
+	}
+	if got := rtcSvc.ActiveParticipantCount(); got != 0 {
+		t.Fatalf("rejected joins created %d participants", got)
 	}
 }
 

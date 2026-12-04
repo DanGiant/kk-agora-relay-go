@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,6 +21,9 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
+// ErrMissingRTCToken 客户端 join 请求未携带声网 rtcToken
+var ErrMissingRTCToken = errors.New("missing agora rtc token")
+
 type ParticipantState int32
 
 const (
@@ -32,6 +36,7 @@ const (
 
 type ParticipantParams struct {
 	Claims           *auth.GatewayClaims
+	RTCToken         string // 客户端 join 请求携带的声网 rtcToken（uid 由 Claims 决定，须与 Token 一致）
 	AutoSubscribe    bool
 	WorkerCfg        *config.WorkerConfig
 	WebRTCFactory    *WebRTCFactory
@@ -69,6 +74,9 @@ type Participant struct {
 
 func NewParticipant(ctx context.Context, p ParticipantParams) (*Participant, error) {
 	sid := generateParticipantSID()
+	if p.RTCToken == "" {
+		return nil, ErrMissingRTCToken
+	}
 	creds, err := p.KMSProvider.AcquireChannelCredentials(ctx, p.Claims.ChannelID, p.Claims.UID, p.Claims.CanPublish)
 	if err != nil {
 		return nil, err
@@ -260,7 +268,7 @@ func NewParticipant(ctx context.Context, p ParticipantParams) (*Participant, err
 	pt.bridge = bridge.NewMediaBridge(pt, agoraSess, p.TranscodeLimiter, audioMixMode, p.WorkerCfg.WebRTC.MTUSize)
 	pt.subMgr = NewSubscriptionManager(p.AutoSubscribe && p.Claims.CanSubscribe, agoraSess, pt.bridge)
 
-	if err := agoraSess.Connect(creds); err != nil {
+	if err := agoraSess.Connect(p.RTCToken, creds); err != nil {
 		pt.bridge.Close()
 		agoraSess.Close()
 		tm.Close()
@@ -361,21 +369,26 @@ func (p *Participant) HandleSignalRequest(ctx context.Context, req *protocol.Sig
 		}
 		p.signalPipe.ReplaySince(req.SyncState.LastReceivedSeq)
 
-	case req.RefreshToken != "":
-		newClaims, err := auth.VerifyGatewayJWT(req.RefreshToken, p.cfg.JWTSecret)
-		if err != nil || newClaims.ChannelID != p.channelID || newClaims.UID != p.uid {
-			p.signalPipe.Send(&protocol.SignalResponse{Error: "invalid refresh token"})
-			return
-		}
-		creds, err := p.kms.AcquireChannelCredentials(ctx, p.channelID, p.uid, newClaims.CanPublish)
-		if err == nil {
-			_ = p.agoraSess.RenewToken(creds.RTCToken)
-			creds.Wipe()
+	case req.RefreshRTCToken != "":
+		if err := p.RenewRTCToken(req.RefreshRTCToken); err != nil {
+			p.signalPipe.Send(&protocol.SignalResponse{Error: "renew rtc token failed: " + err.Error()})
 		}
 
 	case req.Leave != nil:
 		p.Close("client_leave")
 	}
+}
+
+// RenewRTCToken 使用客户端（业务系统）重新签发的声网 rtcToken 续期当前 RtcConnection。
+// 中继无法本地校验 Token 与 uid 的对应关系（不持有 App Certificate），由声网服务端拒绝 uid 不匹配的 Token。
+func (p *Participant) RenewRTCToken(token string) error {
+	if token == "" {
+		return ErrMissingRTCToken
+	}
+	if p.State() == StateClosed {
+		return nil
+	}
+	return p.agoraSess.RenewToken(token)
 }
 
 // OnSignalConnClosed 当底层 WebSocket 断开时启动 30s 闪断重连保活窗口（期间声网 RtcConnection 不断线）

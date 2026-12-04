@@ -180,20 +180,28 @@ type PongMessage struct {
 	Timestamp         int64 `json:"timestamp"`
 }
 
+// JoinRequest 客户端建立 WebSocket 后必须发送的第一条信令（新会话与闪断重连均需要）。
+// 声网 rtcToken 由业务系统签发并随 gatewayJwt 一同下发，客户端在此处交给中继，中继不向业务系统取 Token。
+type JoinRequest struct {
+	AppID    string `json:"appId"`    // 必须与中继配置的声网 App ID 一致
+	RTCToken string `json:"rtcToken"` // 声网 RTC Token，uid 与 gatewayJwt 的 uid 必须一致
+}
+
 // SignalRequest 客户端上行信令统一信封
 type SignalRequest struct {
-	ReqID        uint64               `json:"reqId,omitempty"`
-	Offer        *SessionDescription  `json:"offer,omitempty"`
-	Answer       *SessionDescription  `json:"answer,omitempty"`
-	Trickle      *TrickleMessage      `json:"trickle,omitempty"`
-	AddTrack     *AddTrackRequest     `json:"addTrack,omitempty"`
-	Mute         *MuteTrackRequest    `json:"mute,omitempty"`
-	Subscription *UpdateSubscription  `json:"subscription,omitempty"`
-	TrackSetting *UpdateTrackSettings `json:"trackSetting,omitempty"`
-	SyncState    *SyncState           `json:"syncState,omitempty"`
-	RefreshToken string               `json:"refreshToken,omitempty"`
-	Leave        *LeaveMessage        `json:"leave,omitempty"`
-	Ping         *PingMessage         `json:"ping,omitempty"`
+	ReqID           uint64               `json:"reqId,omitempty"`
+	Join            *JoinRequest         `json:"join,omitempty"`
+	Offer           *SessionDescription  `json:"offer,omitempty"`
+	Answer          *SessionDescription  `json:"answer,omitempty"`
+	Trickle         *TrickleMessage      `json:"trickle,omitempty"`
+	AddTrack        *AddTrackRequest     `json:"addTrack,omitempty"`
+	Mute            *MuteTrackRequest    `json:"mute,omitempty"`
+	Subscription    *UpdateSubscription  `json:"subscription,omitempty"`
+	TrackSetting    *UpdateTrackSettings `json:"trackSetting,omitempty"`
+	SyncState       *SyncState           `json:"syncState,omitempty"`
+	RefreshRTCToken string               `json:"refreshRtcToken,omitempty"` // 业务侧重新签发的新声网 rtcToken，用于 RenewToken
+	Leave           *LeaveMessage        `json:"leave,omitempty"`
+	Ping            *PingMessage         `json:"ping,omitempty"`
 }
 
 // SignalResponse 服务端下行信令统一信封

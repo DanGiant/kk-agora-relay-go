@@ -99,6 +99,21 @@ func (s *RTCService) ServeWebSocket(w http.ResponseWriter, r *http.Request) {
 	codec := protocol.NewCodec(q.Get("protocol"))
 	wsConn := NewWSSignalConn(ws, codec)
 
+	// 0. 连接建立后首条信令必须为 join：携带声网 appId 与 rtcToken（由业务系统签发，中继不向业务系统取 Token）
+	join, err := wsConn.ReadJoinRequest(r.Context(), joinReadTimeout)
+	if err != nil {
+		wsConn.RejectAndClose("join request required: " + err.Error())
+		return
+	}
+	if join.AppID != s.cfg.Agora.AppID {
+		wsConn.RejectAndClose("agora app id mismatch")
+		return
+	}
+	if join.RTCToken == "" {
+		wsConn.RejectAndClose(rtc.ErrMissingRTCToken.Error())
+		return
+	}
+
 	// 1. 处理 30 秒保活窗口内的客户端断网重连 (reconnect=1&sid=...)
 	if isReconnect && reconnectSID != "" {
 		s.mu.RLock()
@@ -107,6 +122,8 @@ func (s *RTCService) ServeWebSocket(w http.ResponseWriter, r *http.Request) {
 
 		if existing != nil && existing.ChannelID() == claims.ChannelID && existing.UID() == claims.UID {
 			if existing.Resume(wsConn) {
+				// 重连时客户端可能已由业务系统重新签发 Token，直接续期（失败不影响会话恢复，由客户端重试 refresh）
+				_ = existing.RenewRTCToken(join.RTCToken)
 				readTimeout := s.cfg.PingTimeout + 10*time.Second
 				wsConn.ReadLoop(r.Context(), readTimeout, existing.HandleSignalRequest)
 				existing.OnSignalConnClosed(wsConn.ConnectionID())
@@ -127,6 +144,7 @@ func (s *RTCService) ServeWebSocket(w http.ResponseWriter, r *http.Request) {
 	autoSub := q.Get("auto_subscribe") != "0" && q.Get("auto_subscribe") != "false"
 	participant, err := rtc.NewParticipant(r.Context(), rtc.ParticipantParams{
 		Claims:           claims,
+		RTCToken:         join.RTCToken,
 		AutoSubscribe:    autoSub,
 		WorkerCfg:        s.cfg,
 		WebRTCFactory:    s.webrtcFactory,
@@ -256,6 +274,10 @@ func (s *RTCService) removeParticipant(sid, channelID, uid string) {
 	}
 }
 
+// joinReadTimeout 连接建立后等待 join 信令的最长时间
+const joinReadTimeout = 10 * time.Second
+
+// extractAccessToken 读取网关 JWT（仅用于 gatewayJwt；声网 rtcToken 不走 URL，避免进入访问日志）
 func extractAccessToken(r *http.Request) string {
 	if tok := r.URL.Query().Get("access_token"); tok != "" {
 		return tok

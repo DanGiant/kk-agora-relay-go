@@ -174,6 +174,12 @@ message PongMessage {
   int64 timestamp = 2;
 }
 
+// JoinRequest 连接建立后的首条信令（新会话与重连均需要）。appId 须与中继配置一致；rtc_token 由业务系统签发。
+message JoinRequest {
+  string app_id = 1;
+  string rtc_token = 2;
+}
+
 message SignalRequest {
   uint64 req_id = 1;
   oneof message {
@@ -185,9 +191,10 @@ message SignalRequest {
     UpdateSubscription subscription = 7;
     UpdateTrackSettings track_setting = 8;
     SyncState sync_state = 9;
-    string refresh_token = 10;
+    string refresh_rtc_token = 10; // 业务侧重新签发的 rtcToken，用于 RenewToken
     LeaveMessage leave = 11;
     PingMessage ping = 12;
+    JoinRequest join = 13;
   }
 }
 

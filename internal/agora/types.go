@@ -85,20 +85,20 @@ type SpeakerVolume struct {
 
 // SessionCallbacks 声网通道异步事件与媒体帧回调集合（调用方保证非阻塞）
 type SessionCallbacks struct {
-	OnConnected                func()
-	OnDisconnected             func(reason string)
-	OnEncryptionError          func(errCode int)
-	OnRemoteUserJoined         func(remoteUID string)
-	OnRemoteUserLeft           func(remoteUID string, reason int)
-	OnRemoteAudioStateChanged  func(remoteUID string, published bool, muted bool)
-	OnRemoteVideoStateChanged  func(remoteUID string, published bool, muted bool)
-	OnIntraRequestReceived     func()
-	OnTargetBitrateChanged     func(targetBitrateBps uint32)
-	OnAudioVolumeIndication    func(speakers []SpeakerVolume)
-	OnStreamMessage            func(remoteUID string, data []byte)
-	OnEncodedVideoFrame        func(frame EncodedVideoFrame)
-	OnRawYUVVideoFrame         func(frame RawYUVVideoFrame)
-	OnPlaybackPCM10ms          func(frame PCM10msAudioFrame)
+	OnConnected               func()
+	OnDisconnected            func(reason string)
+	OnEncryptionError         func(errCode int)
+	OnRemoteUserJoined        func(remoteUID string)
+	OnRemoteUserLeft          func(remoteUID string, reason int)
+	OnRemoteAudioStateChanged func(remoteUID string, published bool, muted bool)
+	OnRemoteVideoStateChanged func(remoteUID string, published bool, muted bool)
+	OnIntraRequestReceived    func()
+	OnTargetBitrateChanged    func(targetBitrateBps uint32)
+	OnAudioVolumeIndication   func(speakers []SpeakerVolume)
+	OnStreamMessage           func(remoteUID string, data []byte)
+	OnEncodedVideoFrame       func(frame EncodedVideoFrame)
+	OnRawYUVVideoFrame        func(frame RawYUVVideoFrame)
+	OnPlaybackPCM10ms         func(frame PCM10msAudioFrame)
 }
 
 type VideoSubOptions struct {
@@ -108,7 +108,7 @@ type VideoSubOptions struct {
 
 // ConnectionDriver 底层单条声网 RtcConnection 驱动接口（生产 Cgo 与本地内存总线统一实现）
 type ConnectionDriver interface {
-	EnableEncryptionAndConnect(channelID, uid string, creds *kms.ChannelCredentials, audioMixMode bool) error
+	EnableEncryptionAndConnect(rtcToken, channelID, uid string, creds *kms.ChannelCredentials, audioMixMode bool) error
 	RenewToken(token string) error
 	SetPublishAudio(enabled bool) error
 	SetPublishVideo(enabled bool) error

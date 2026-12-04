@@ -70,7 +70,6 @@ type KMSConfig struct {
 	TLSCertFile       string `yaml:"tls_cert_file"`
 	TLSKeyFile        string `yaml:"tls_key_file"`
 	TLSCAFile         string `yaml:"tls_ca_file"`
-	DevStaticAppToken string `yaml:"dev_static_app_token"`
 	DevEncryptionMode string `yaml:"dev_encryption_mode"` // "AES_256_GCM2" | "AES_128_GCM2" | "SM4_128_ECB" | "NONE"
 	DevEncryptionKey  string `yaml:"dev_encryption_key"`
 	DevEncryptionSalt string `yaml:"dev_encryption_salt_hex"` // 64 hex chars = 32 bytes

@@ -64,10 +64,10 @@ func NewSession(engine EngineDriver, channelID, uid string, audioMixMode bool, c
 	return s, nil
 }
 
-// Connect 启用声网内置加密（立即擦除 Go 侧密钥内存）并加入频道
-func (s *Session) Connect(creds *kms.ChannelCredentials) error {
+// Connect 使用客户端传入的声网 rtcToken 加入频道，并启用声网内置加密（立即擦除 Go 侧密钥内存）
+func (s *Session) Connect(rtcToken string, creds *kms.ChannelCredentials) error {
 	defer creds.Wipe()
-	if err := s.conn.EnableEncryptionAndConnect(s.channelID, s.uid, creds, s.audioMixMode); err != nil {
+	if err := s.conn.EnableEncryptionAndConnect(rtcToken, s.channelID, s.uid, creds, s.audioMixMode); err != nil {
 		return err
 	}
 	metrics.ActiveAgoraConnections.Inc()
