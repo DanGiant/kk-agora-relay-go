@@ -204,25 +204,22 @@ JWT 使用 HMAC-SHA256 签名，密钥由 `jwt_secret` 配置。
 make setup-agora-sdk
 ```
 
-脚本会将 `Agora-Golang-Server-SDK` 克隆到 `third_party/`，并在 `go_sdk/rtc/type_convert.go` 的 `CLocalUserObserver()` 中补齐 `on_intra_request_received` 函数指针绑定（上游已知缺陷，否则远端 Native 客户端请求关键帧时 Go 层收不到回调）。
+脚本会下载官方 `Agora-Golang-Server-SDK` tag 源码包（默认 `v2.4.22`）到 `third_party/Agora-Golang-Server-SDK-real/`（**不入库**），并在 `go_sdk/rtc/type_convert.go` 的 `CLocalUserObserver()` 中补齐 `on_intra_request_received` 函数指针绑定（上游已知缺陷，否则远端 Native 客户端请求关键帧时 Go 层收不到回调）。仓库内 `third_party/Agora-Golang-Server-SDK/` 仍保留 stub，供默认纯 Go 构建；`go.mod` 的 `replace` 默认指向 stub。
 
-随后按脚本提示，在 Linux x86-64 构建机上执行：
+在 **Linux x86-64** 上，脚本会继续执行上游 `make deps`，下载原生 `agora_sdk/` 动态库。macOS / 其他架构只做下载与补丁，跳过 `make deps`。
+
+### 2. POC / 生产构建
+
+POC（推荐，仅 Linux x86-64；内部会先跑 setup，并临时把 `replace` 切到 real）：
 
 ```bash
-cd third_party/Agora-Golang-Server-SDK && make deps && cd -
+make build-poc
 ```
 
-### 2. 构建生产二进制
+生产交叉编译（需已在 Linux 构建机准备好 real SDK 与依赖）：
 
 ```bash
 make build-prod
-```
-
-等价于：
-
-```bash
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bin/kk-relay-dispatcher ./cmd/kk-relay-dispatcher
-CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -tags "agora_sdk opus_cgo" -o bin/kk-relay-worker ./cmd/kk-relay-worker
 ```
 
 ### 3. 运行时注意事项

@@ -26,15 +26,19 @@ coverage.txt
 # /vendor/
 
 # ===== 声网 SDK 本地下载产物（由 scripts/setup_agora_sdk.sh 生成） =====
-# 仓库内 third_party/Agora-Golang-Server-SDK 中的 go.mod 与 agoraservice_stub.go 需要纳入版本控制，
-# 以下仅忽略编译期下载/解压出来的原生动态库与 SDK 内部缓存
+# 仓库内 third_party/Agora-Golang-Server-SDK 仅保留 stub（go.mod + agoraservice_stub.go），纳入版本控制。
+# 真实官方 SDK 克隆到 Agora-Golang-Server-SDK-real/，整目录不入库。
+/third_party/Agora-Golang-Server-SDK-real/
 third_party/**/agora_sdk/
+third_party/**/agora_sdk_mac/
 third_party/**/libagora*.so*
 third_party/**/libaosl*.so*
 third_party/**/*.dylib
 third_party/**/.vscode/
 third_party/**/*.zip
 third_party/**/*.tar.gz
+/go.mod.pocbak.*
+/go.sum.pocbak.*
 
 # ===== 运行时日志与数据 =====
 /logs/
