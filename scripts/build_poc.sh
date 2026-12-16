@@ -61,9 +61,13 @@ go build -tags "${POC_TAGS}" -o "${BIN_DIR}/kk-relay-worker" ./cmd/kk-relay-work
 echo "==> building join-smoke with -tags '${POC_TAGS}'..."
 go build -tags "${POC_TAGS}" -o "${BIN_DIR}/kk-poc-join-smoke" ./cmd/kk-poc-join-smoke
 
+echo "==> building agora-probe with -tags '${POC_TAGS}'..."
+go build -tags "${POC_TAGS}" -o "${BIN_DIR}/kk-poc-agora-probe" ./cmd/kk-poc-agora-probe
+
 echo "==> build-poc ok"
 echo "    ${BIN_DIR}/kk-relay-dispatcher"
 echo "    ${BIN_DIR}/kk-relay-worker"
 echo "    ${BIN_DIR}/kk-poc-join-smoke"
+echo "    ${BIN_DIR}/kk-poc-agora-probe"
 echo "    LD_LIBRARY_PATH must include ${REAL_DIR}/agora_sdk at runtime"
 # trap EXIT 会把 go.mod / go.sum 恢复为 stub replace
