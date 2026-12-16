@@ -213,12 +213,10 @@ func (d *Dispatcher) selectWorker(isReconnect bool, sid string) (*workerNode, er
 	return best, nil
 }
 
+// isAliveLocked 按最近一次 Worker 状态上报判定存活。
+// 静态 Worker 不再一律视为存活：进程被杀后若停止 /internal/worker/report，
+// 超过 WorkerTimeout 即不可被选路，避免新会话打到死节点。
 func (d *Dispatcher) isAliveLocked(n *workerNode, now time.Time, timeout time.Duration) bool {
-	for _, sw := range d.cfg.StaticWorkers {
-		if sw.WorkerID == n.report.WorkerID {
-			return true
-		}
-	}
 	return now.Sub(n.updatedAt) <= timeout
 }
 
