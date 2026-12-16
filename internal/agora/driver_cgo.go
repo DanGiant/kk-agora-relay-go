@@ -13,6 +13,13 @@ import (
 	"github.com/kk-rtc/kk-agora-relay-go/pkg/pool"
 )
 
+// Agora C API encryption_mode 数值（官方 Go SDK v2.4.x 的 EncryptionConfig.EncryptionMode 为 int，无独立枚举类型）
+const (
+	agoraEncModeSm4128Ecb  = 4
+	agoraEncModeAes128Gcm2 = 7
+	agoraEncModeAes256Gcm2 = 8
+)
+
 type cgoEngineDriver struct {
 	initOnce sync.Once
 	initErr  error
@@ -58,7 +65,9 @@ func (e *cgoEngineDriver) NewConnection(cb SessionCallbacks) (ConnectionDriver, 
 		ChannelProfile:     agoraservice.ChannelProfileLiveBroadcasting,
 	}
 	// 铁律：预分配编码音视频发送轨道（仅预创建管道，暂不向频道发流）
-	pubCfg := agoraservice.NewRtcConnectionPublishConfig()
+	// v2.4.x API：NewRtcConPublishConfig（非 NewRtcConnectionPublishConfig）
+	pubCfg := agoraservice.NewRtcConPublishConfig()
+	pubCfg.AudioScenario = agoraservice.AudioScenarioDefault
 	pubCfg.IsPublishAudio = true
 	pubCfg.AudioPublishType = agoraservice.AudioPublishTypeEncodedPcm
 	pubCfg.IsPublishVideo = true
@@ -83,10 +92,9 @@ func (e *cgoEngineDriver) NewConnection(cb SessionCallbacks) (ConnectionDriver, 
 }
 
 type cgoConnectionDriver struct {
-	conn         *agoraservice.RtcConnection
-	cb           SessionCallbacks
-	dataStreamID int
-	hasDataStrm  bool
+	conn        *agoraservice.RtcConnection
+	cb          SessionCallbacks
+	hasDataStrm bool
 }
 
 func (d *cgoConnectionDriver) registerObservers() {
@@ -121,8 +129,8 @@ func (d *cgoConnectionDriver) registerObservers() {
 		},
 	})
 
-	localUser := d.conn.GetLocalUser()
-	_ = localUser.RegisterObserver(&agoraservice.LocalUserObserver{
+	// v2.4.x：LocalUserObserver 挂在 RtcConnection 上，不是 LocalUser.RegisterObserver
+	_ = d.conn.RegisterLocalUserObserver(&agoraservice.LocalUserObserver{
 		OnIntraRequestReceived: func(_ *agoraservice.LocalUser) {
 			if d.cb.OnIntraRequestReceived != nil {
 				d.cb.OnIntraRequestReceived()
@@ -147,13 +155,13 @@ func (d *cgoConnectionDriver) registerObservers() {
 				d.cb.OnRemoteVideoStateChanged(uid, published, muted)
 			}
 		},
-		OnAudioVolumeIndication: func(_ *agoraservice.LocalUser, speakers []*agoraservice.AudioVolumeInfo, _ int) {
+		OnAudioVolumeIndication: func(_ *agoraservice.LocalUser, speakers []*agoraservice.AudioVolumeInfo, _ int, _ int) {
 			if d.cb.OnAudioVolumeIndication == nil || len(speakers) == 0 {
 				return
 			}
 			out := make([]SpeakerVolume, 0, len(speakers))
 			for _, sp := range speakers {
-				out = append(out, SpeakerVolume{UID: sp.UserId, Volume: sp.Volume})
+				out = append(out, SpeakerVolume{UID: sp.UserId, Volume: int(sp.Volume)})
 			}
 			d.cb.OnAudioVolumeIndication(out)
 		},
@@ -168,7 +176,7 @@ func (d *cgoConnectionDriver) registerObservers() {
 	})
 
 	// 1. 注册零解码视频编码帧回调（Cgo 铁律：立即使用 sync.Pool 同步深拷贝）
-	_ = localUser.RegisterVideoEncodedFrameObserver(&agoraservice.VideoEncodedFrameObserver{
+	_ = d.conn.RegisterVideoEncodedFrameObserver(&agoraservice.VideoEncodedFrameObserver{
 		OnEncodedVideoFrame: func(uid string, imageBuffer []byte, info *agoraservice.EncodedVideoFrameInfo) bool {
 			if d.cb.OnEncodedVideoFrame == nil || len(imageBuffer) == 0 || info == nil {
 				return true
@@ -178,11 +186,11 @@ func (d *cgoConnectionDriver) registerObservers() {
 				RemoteUID:       uid,
 				Data:            bufCopy,
 				Codec:           fromAgoraVideoCodec(info.CodecType),
-				IsKeyFrame:      info.FrameType == agoraservice.VideoFrameKeyFrame,
+				IsKeyFrame:      info.FrameType == agoraservice.VideoFrameTypeKeyFrame,
 				Width:           info.Width,
 				Height:          info.Height,
 				FramesPerSecond: info.FramesPerSecond,
-				StreamType:      fromAgoraStreamType(info.StreamType),
+				StreamType:      fromAgoraStreamType(agoraservice.VideoStreamType(info.StreamType)),
 				CaptureTimeMs:   info.CaptureTimeMs,
 			})
 			return true
@@ -190,7 +198,7 @@ func (d *cgoConnectionDriver) registerObservers() {
 	})
 
 	// 2. 注册按需解码 YUV420 回调（仅针对个别 H.265 异构不兼容远端开启 EncodedFrameOnly=false 时才会触发）
-	_ = localUser.RegisterVideoFrameObserver(&agoraservice.VideoFrameObserver{
+	_ = d.conn.RegisterVideoFrameObserver(&agoraservice.VideoFrameObserver{
 		OnFrame: func(_ string, userId string, frame *agoraservice.VideoFrame) bool {
 			if d.cb.OnRawYUVVideoFrame == nil || frame == nil || frame.Width <= 0 || frame.Height <= 0 {
 				return true
@@ -235,14 +243,14 @@ func (d *cgoConnectionDriver) EnableEncryptionAndConnect(rtcToken, channelID, ui
 
 	localUser := d.conn.GetLocalUser()
 	if audioMixMode {
-		_ = localUser.SetPlaybackAudioFrameParameters(1, 48000, agoraservice.RawAudioFrameOpModeReadOnly, 480)
+		_ = localUser.SetPlaybackAudioFrameParameters(1, 48000, int(agoraservice.RawAudioFrameOpModeReadOnly), 480)
 	} else {
 		_ = localUser.SetPlaybackAudioFrameBeforeMixingParameters(1, 48000)
 	}
 	_ = localUser.SetAudioVolumeIndicationParameters(300, 3, true)
 
 	_ = d.conn.RegisterAudioFrameObserver(&agoraservice.AudioFrameObserver{
-		OnPlaybackAudioFrameBeforeMixing: func(_ *agoraservice.LocalUser, _ string, uid string, frame *agoraservice.AudioFrame) bool {
+		OnPlaybackAudioFrameBeforeMixing: func(_ *agoraservice.LocalUser, _ string, uid string, frame *agoraservice.AudioFrame, _ agoraservice.VadState, _ *agoraservice.AudioFrame) bool {
 			if audioMixMode || d.cb.OnPlaybackPCM10ms == nil || frame == nil || len(frame.Buffer) == 0 {
 				return true
 			}
@@ -275,10 +283,8 @@ func (d *cgoConnectionDriver) EnableEncryptionAndConnect(rtcToken, channelID, ui
 	if code := d.conn.Connect(rtcToken, channelID, uid); code != 0 {
 		return fmt.Errorf("conn.Connect failed with code=%d", code)
 	}
-	if streamID, code := d.conn.CreateDataStream(false, false); code == 0 {
-		d.dataStreamID = streamID
-		d.hasDataStrm = true
-	}
+	// v2.4.x：Connect 内自动 createDataStream，无需再调公开 API；SendStreamMessage 只收 payload
+	d.hasDataStrm = true
 	return nil
 }
 
@@ -333,7 +339,9 @@ func (d *cgoConnectionDriver) PushEncodedAudio(payload []byte, sampleRate, sampl
 }
 
 func (d *cgoConnectionDriver) PushPCM10msAudio(pcm []byte, sampleRate, samplesPerChannel, channels int) error {
-	code := d.conn.PushAudioPcmData(pcm, sampleRate, channels, samplesPerChannel)
+	// v2.4.x：第 4 参为 startPtsInMs(int64)，帧长由 PCM 字节数推导；samplesPerChannel 仅保留接口兼容
+	_ = samplesPerChannel
+	code := d.conn.PushAudioPcmData(pcm, sampleRate, channels, 0)
 	if code != 0 {
 		return fmt.Errorf("PushAudioPcmData code=%d", code)
 	}
@@ -341,13 +349,13 @@ func (d *cgoConnectionDriver) PushPCM10msAudio(pcm []byte, sampleRate, samplesPe
 }
 
 func (d *cgoConnectionDriver) PushEncodedVideo(data []byte, codec VideoCodecType, isKeyFrame bool, width, height, fps int, streamType VideoStreamType) error {
-	frameType := agoraservice.VideoFrameDeltaFrame
+	frameType := agoraservice.VideoFrameTypeDeltaFrame
 	if isKeyFrame {
-		frameType = agoraservice.VideoFrameKeyFrame
+		frameType = agoraservice.VideoFrameTypeKeyFrame
 	}
-	sType := agoraservice.VideoStreamHigh
+	sType := int(agoraservice.VideoStreamHigh)
 	if streamType == VideoStreamLow {
-		sType = agoraservice.VideoStreamLow
+		sType = int(agoraservice.VideoStreamLow)
 	}
 	code := d.conn.PushVideoEncodedData(data, &agoraservice.EncodedVideoFrameInfo{
 		CodecType:       toAgoraVideoCodec(codec),
@@ -406,7 +414,7 @@ func (d *cgoConnectionDriver) SendStreamMessage(data []byte) error {
 	if !d.hasDataStrm {
 		return nil
 	}
-	if code := d.conn.SendStreamMessage(d.dataStreamID, data); code != 0 {
+	if code := d.conn.SendStreamMessage(data); code != 0 {
 		return fmt.Errorf("SendStreamMessage code=%d", code)
 	}
 	return nil
@@ -417,39 +425,39 @@ func (d *cgoConnectionDriver) DisconnectAndRelease() {
 	d.conn.Release()
 }
 
-func toAgoraEncryptionMode(m kms.EncryptionMode) agoraservice.EncryptionMode {
+func toAgoraEncryptionMode(m kms.EncryptionMode) int {
 	switch m {
 	case kms.EncryptionAES128GCM2:
-		return agoraservice.EncryptionModeAes128Gcm2
+		return agoraEncModeAes128Gcm2
 	case kms.EncryptionSM4128ECB:
-		return agoraservice.EncryptionModeSm4128Ecb
+		return agoraEncModeSm4128Ecb
 	default:
-		return agoraservice.EncryptionModeAes256Gcm2
+		return agoraEncModeAes256Gcm2
 	}
 }
 
 func toAgoraVideoCodec(c VideoCodecType) agoraservice.VideoCodecType {
 	switch c {
 	case VideoCodecVP8:
-		return agoraservice.VideoCodecVp8
+		return agoraservice.VideoCodecTypeVp8
 	case VideoCodecH265:
-		return agoraservice.VideoCodecH265
+		return agoraservice.VideoCodecTypeH265
 	case VideoCodecAV1:
-		return agoraservice.VideoCodecAv1
+		return agoraservice.VideoCodecTypeAv1
 	default:
-		return agoraservice.VideoCodecH264
+		return agoraservice.VideoCodecTypeH264
 	}
 }
 
 func fromAgoraVideoCodec(c agoraservice.VideoCodecType) VideoCodecType {
 	switch c {
-	case agoraservice.VideoCodecVp8:
+	case agoraservice.VideoCodecTypeVp8:
 		return VideoCodecVP8
-	case agoraservice.VideoCodecH264:
+	case agoraservice.VideoCodecTypeH264:
 		return VideoCodecH264
-	case agoraservice.VideoCodecH265:
+	case agoraservice.VideoCodecTypeH265:
 		return VideoCodecH265
-	case agoraservice.VideoCodecAv1:
+	case agoraservice.VideoCodecTypeAv1:
 		return VideoCodecAV1
 	default:
 		return VideoCodecUnknown

@@ -1,21 +1,22 @@
 // Package agoraservice 为本地类型校验与未安装声网 Linux C++ 动态库时的 API 兼容层存根。
 // 在 Linux x86-64 生产编译机上执行 `make setup-agora-sdk` 后，本目录会被替换为声网官方
 // Agora-Golang-Server-SDK (含 libagora_rtc_sdk.so 及 type_convert.go 关键帧回调补丁)。
+//
+// 本存根对齐官方 SDK v2.4.22 的 Go API 表面，供 -tags agora_sdk 的 driver_cgo 在无真实
+// 动态库时仍能通过类型检查；运行时 Initialize 返回 -1。
 package agoraservice
 
-type AudioScenarioType int
+type AudioScenario int
 
 const (
-	AudioScenarioDefault  AudioScenarioType = 0
-	AudioScenarioChorus   AudioScenarioType = 7
-	AudioScenarioAiServer AudioScenarioType = 9
+	AudioScenarioDefault  AudioScenario = 0
+	AudioScenarioChorus   AudioScenario = 7
+	AudioScenarioAiServer AudioScenario = 9
 )
 
-type ApmMode int
-
 const (
-	ApmModeOff ApmMode = 0
-	ApmModeOn  ApmMode = 1
+	ApmModeOff = 0
+	ApmModeOn  = 1
 )
 
 type ClientRole int
@@ -48,15 +49,6 @@ const (
 	VideoPublishTypeEncodedImage VideoPublishType = 2
 )
 
-type EncryptionMode int
-
-const (
-	EncryptionModeAes128Xts  EncryptionMode = 1
-	EncryptionModeSm4128Ecb  EncryptionMode = 4
-	EncryptionModeAes128Gcm2 EncryptionMode = 7
-	EncryptionModeAes256Gcm2 EncryptionMode = 8
-)
-
 type AudioCodecType int
 
 const (
@@ -66,17 +58,17 @@ const (
 type VideoCodecType int
 
 const (
-	VideoCodecVp8  VideoCodecType = 1
-	VideoCodecH264 VideoCodecType = 2
-	VideoCodecH265 VideoCodecType = 3
-	VideoCodecAv1  VideoCodecType = 12
+	VideoCodecTypeVp8  VideoCodecType = 1
+	VideoCodecTypeH264 VideoCodecType = 2
+	VideoCodecTypeH265 VideoCodecType = 3
+	VideoCodecTypeAv1  VideoCodecType = 12
 )
 
 type VideoFrameType int
 
 const (
-	VideoFrameKeyFrame   VideoFrameType = 3
-	VideoFrameDeltaFrame VideoFrameType = 4
+	VideoFrameTypeKeyFrame   VideoFrameType = 3
+	VideoFrameTypeDeltaFrame VideoFrameType = 4
 )
 
 type VideoStreamType int
@@ -92,14 +84,20 @@ const (
 	RawAudioFrameOpModeReadOnly RawAudioFrameOpModeType = 0
 )
 
+type VadState int
+
+const (
+	VadStateNoSpeeking VadState = 0
+)
+
 type AgoraServiceConfig struct {
 	AppId                string
 	EnableAudioProcessor bool
 	EnableAudioDevice    bool
 	EnableVideo          bool
 	UseStringUid         bool
-	AudioScenario        AudioScenarioType
-	APMModel             ApmMode
+	AudioScenario        AudioScenario
+	APMModel             int
 	IdleMode             bool
 	LogPath              string
 }
@@ -108,6 +106,7 @@ func NewAgoraServiceConfig() *AgoraServiceConfig {
 	return &AgoraServiceConfig{
 		EnableAudioProcessor: true,
 		IdleMode:             true,
+		APMModel:             ApmModeOff,
 	}
 }
 
@@ -122,18 +121,23 @@ type RtcConnectionConfig struct {
 }
 
 type RtcConnectionPublishConfig struct {
+	AudioScenario    AudioScenario
 	IsPublishAudio   bool
 	AudioPublishType AudioPublishType
 	IsPublishVideo   bool
 	VideoPublishType VideoPublishType
 }
 
-func NewRtcConnectionPublishConfig() *RtcConnectionPublishConfig {
-	return &RtcConnectionPublishConfig{}
+func NewRtcConPublishConfig() *RtcConnectionPublishConfig {
+	return &RtcConnectionPublishConfig{
+		AudioScenario:    AudioScenarioAiServer,
+		IsPublishAudio:   true,
+		AudioPublishType: AudioPublishTypePcm,
+	}
 }
 
 type EncryptionConfig struct {
-	EncryptionMode              EncryptionMode
+	EncryptionMode              int
 	EncryptionKey               string
 	EncryptionKdfSalt           []byte
 	DatastreamEncryptionEnabled bool
@@ -152,7 +156,7 @@ type EncodedVideoFrameInfo struct {
 	Height          int
 	FramesPerSecond int
 	FrameType       VideoFrameType
-	StreamType      VideoStreamType
+	StreamType      int
 	CaptureTimeMs   int64
 }
 
@@ -191,7 +195,7 @@ type LocalVideoTrackStats struct {
 
 type AudioVolumeInfo struct {
 	UserId string
-	Volume int
+	Volume uint32
 }
 
 type RtcConnectionObserver struct {
@@ -208,7 +212,7 @@ type LocalUserObserver struct {
 	OnLocalVideoTrackStatistics  func(localUser *LocalUser, stats *LocalVideoTrackStats)
 	OnUserAudioTrackStateChanged func(localUser *LocalUser, userId string, remoteAudioTrack *RemoteAudioTrack, state int, reason int, elapsed int)
 	OnUserVideoTrackStateChanged func(localUser *LocalUser, userId string, remoteVideoTrack *RemoteVideoTrack, state int, reason int, elapsed int)
-	OnAudioVolumeIndication      func(localUser *LocalUser, speakers []*AudioVolumeInfo, totalVolume int)
+	OnAudioVolumeIndication      func(localUser *LocalUser, speakers []*AudioVolumeInfo, speakerNumber int, totalVolume int)
 	OnStreamMessage              func(localUser *LocalUser, userId string, streamId int, data []byte)
 }
 
@@ -221,7 +225,7 @@ type VideoFrameObserver struct {
 }
 
 type AudioFrameObserver struct {
-	OnPlaybackAudioFrameBeforeMixing func(localUser *LocalUser, channelId string, userId string, frame *AudioFrame) bool
+	OnPlaybackAudioFrameBeforeMixing func(localUser *LocalUser, channelId string, userId string, frame *AudioFrame, vadResultStat VadState, vadResultFrame *AudioFrame) bool
 	OnPlaybackAudioFrame             func(localUser *LocalUser, channelId string, frame *AudioFrame) bool
 }
 
@@ -231,11 +235,8 @@ func (p *AgoraParameter) SetParameters(_ string) int { return 0 }
 
 type LocalUser struct{}
 
-func (u *LocalUser) RegisterObserver(_ *LocalUserObserver) int                           { return 0 }
-func (u *LocalUser) RegisterVideoEncodedFrameObserver(_ *VideoEncodedFrameObserver) int { return 0 }
-func (u *LocalUser) RegisterVideoFrameObserver(_ *VideoFrameObserver) int               { return 0 }
-func (u *LocalUser) SetPlaybackAudioFrameBeforeMixingParameters(_, _ int) int           { return 0 }
-func (u *LocalUser) SetPlaybackAudioFrameParameters(_, _ int, _ RawAudioFrameOpModeType, _ int) int {
+func (u *LocalUser) SetPlaybackAudioFrameBeforeMixingParameters(_, _ int) int { return 0 }
+func (u *LocalUser) SetPlaybackAudioFrameParameters(_, _ int, _ int, _ int) int {
 	return 0
 }
 func (u *LocalUser) SetAudioVolumeIndicationParameters(_, _ int, _ bool) int { return 0 }
@@ -255,11 +256,16 @@ func NewRtcConnection(_ *RtcConnectionConfig, _ *RtcConnectionPublishConfig) *Rt
 	return &RtcConnection{}
 }
 
-func (c *RtcConnection) GetLocalUser() *LocalUser         { return &c.localUser }
+func (c *RtcConnection) GetLocalUser() *LocalUser          { return &c.localUser }
 func (c *RtcConnection) GetAgoraParameter() *AgoraParameter { return &c.param }
 func (c *RtcConnection) RegisterObserver(_ *RtcConnectionObserver) int {
 	return 0
 }
+func (c *RtcConnection) RegisterLocalUserObserver(_ *LocalUserObserver) int { return 0 }
+func (c *RtcConnection) RegisterVideoEncodedFrameObserver(_ *VideoEncodedFrameObserver) int {
+	return 0
+}
+func (c *RtcConnection) RegisterVideoFrameObserver(_ *VideoFrameObserver) int { return 0 }
 func (c *RtcConnection) RegisterAudioFrameObserver(_ *AudioFrameObserver, _ int, _ any) int {
 	return 0
 }
@@ -275,10 +281,9 @@ func (c *RtcConnection) UnpublishVideo() int                             { retur
 func (c *RtcConnection) PushAudioEncodedData(_ []byte, _ *EncodedAudioFrameInfo) int {
 	return 0
 }
-func (c *RtcConnection) PushAudioPcmData(_ []byte, _, _, _ int) int { return 0 }
+func (c *RtcConnection) PushAudioPcmData(_ []byte, _, _ int, _ int64) int { return 0 }
 func (c *RtcConnection) PushVideoEncodedData(_ []byte, _ *EncodedVideoFrameInfo) int {
 	return 0
 }
-func (c *RtcConnection) SendIntraRequest(_ string) int        { return 0 }
-func (c *RtcConnection) CreateDataStream(_, _ bool) (int, int) { return 1, 0 }
-func (c *RtcConnection) SendStreamMessage(_ int, _ []byte) int { return 0 }
+func (c *RtcConnection) SendIntraRequest(_ string) int    { return 0 }
+func (c *RtcConnection) SendStreamMessage(_ []byte) int   { return 0 }
