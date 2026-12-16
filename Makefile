@@ -9,6 +9,7 @@ build:
 	@mkdir -p $(BIN_DIR)
 	go build -o $(BIN_DIR)/kk-relay-dispatcher ./cmd/kk-relay-dispatcher
 	go build -o $(BIN_DIR)/kk-relay-worker ./cmd/kk-relay-worker
+	go build -o $(BIN_DIR)/kk-poc-join-smoke ./cmd/kk-poc-join-smoke
 
 # 启用系统 libopus Cgo 编码器构建
 build-opus:
