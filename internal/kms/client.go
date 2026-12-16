@@ -145,15 +145,23 @@ type devStaticProvider struct {
 	cfg config.KMSConfig
 }
 
+// DeriveDevStaticMaterial 与开发态 KMS（endpoint 为空）在未配置显式密钥/盐时的派生规则一致，
+// 供 App 测试包与 cmd/kk-poc-token 对齐网关解密参数。
+func DeriveDevStaticMaterial(channelID string) (key string, saltHex string) {
+	key = "dev-channel-key-" + channelID
+	sum := sha256.Sum256([]byte("salt:" + channelID))
+	saltHex = hex.EncodeToString(sum[:])
+	return key, saltHex
+}
+
 func (d *devStaticProvider) AcquireChannelCredentials(_ context.Context, channelID, _ string, _ bool) (*ChannelCredentials, error) {
 	key := d.cfg.DevEncryptionKey
 	if key == "" && d.cfg.DevEncryptionMode != "" && d.cfg.DevEncryptionMode != string(EncryptionNone) {
-		key = "dev-channel-key-" + channelID
+		key, _ = DeriveDevStaticMaterial(channelID)
 	}
 	saltHex := d.cfg.DevEncryptionSalt
 	if saltHex == "" && key != "" {
-		sum := sha256.Sum256([]byte("salt:" + channelID))
-		saltHex = hex.EncodeToString(sum[:])
+		_, saltHex = DeriveDevStaticMaterial(channelID)
 	}
 	return buildCredentials(d.cfg.DevEncryptionMode, key, saltHex)
 }

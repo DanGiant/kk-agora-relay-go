@@ -11,6 +11,7 @@ build:
 	go build -o $(BIN_DIR)/kk-relay-worker ./cmd/kk-relay-worker
 	go build -o $(BIN_DIR)/kk-poc-join-smoke ./cmd/kk-poc-join-smoke
 	go build -o $(BIN_DIR)/kk-poc-agora-probe ./cmd/kk-poc-agora-probe
+	go build -o $(BIN_DIR)/kk-poc-token ./cmd/kk-poc-token
 
 # 启用系统 libopus Cgo 编码器构建
 build-opus:

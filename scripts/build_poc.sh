@@ -55,6 +55,9 @@ export LD_LIBRARY_PATH="${REAL_DIR}/agora_sdk${LD_LIBRARY_PATH:+:${LD_LIBRARY_PA
 echo "==> building dispatcher (no agora tags)..."
 go build -o "${BIN_DIR}/kk-relay-dispatcher" ./cmd/kk-relay-dispatcher
 
+echo "==> building kk-poc-token (no agora tags)..."
+go build -o "${BIN_DIR}/kk-poc-token" ./cmd/kk-poc-token
+
 echo "==> building worker with -tags '${POC_TAGS}'..."
 go build -tags "${POC_TAGS}" -o "${BIN_DIR}/kk-relay-worker" ./cmd/kk-relay-worker
 
@@ -67,6 +70,7 @@ go build -tags "${POC_TAGS}" -o "${BIN_DIR}/kk-poc-agora-probe" ./cmd/kk-poc-ago
 echo "==> build-poc ok"
 echo "    ${BIN_DIR}/kk-relay-dispatcher"
 echo "    ${BIN_DIR}/kk-relay-worker"
+echo "    ${BIN_DIR}/kk-poc-token"
 echo "    ${BIN_DIR}/kk-poc-join-smoke"
 echo "    ${BIN_DIR}/kk-poc-agora-probe"
 echo "    LD_LIBRARY_PATH must include ${REAL_DIR}/agora_sdk at runtime"

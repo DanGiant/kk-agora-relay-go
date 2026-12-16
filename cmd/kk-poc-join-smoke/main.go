@@ -6,7 +6,6 @@
 package main
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"flag"
 	"fmt"
@@ -43,13 +42,15 @@ func main() {
 	}
 
 	key := *encKey
-	if key == "" && *encMode != "NONE" {
-		key = "dev-channel-key-" + *channel
-	}
 	saltHex := *encSaltHex
-	if saltHex == "" && key != "" && *encMode != "NONE" {
-		sum := sha256.Sum256([]byte("salt:" + *channel))
-		saltHex = hex.EncodeToString(sum[:])
+	if *encMode != "NONE" {
+		devKey, devSalt := kms.DeriveDevStaticMaterial(*channel)
+		if key == "" {
+			key = devKey
+		}
+		if saltHex == "" && key != "" {
+			saltHex = devSalt
+		}
 	}
 	creds, err := buildCreds(*encMode, key, saltHex)
 	if err != nil {
